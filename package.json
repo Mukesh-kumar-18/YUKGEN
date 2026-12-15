@@ -1,0 +1,18 @@
+{
+  "name": "studysync-ai",
+  "private": true,
+  "workspaces": [
+    "apps/web",
+    "services/api"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web \"npm:dev --workspace=@studysync/api\" \"npm:dev --workspace=@studysync/web\"",
+    "dev:ai": "python -m uvicorn app.main:app --reload --app-dir services/ai",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

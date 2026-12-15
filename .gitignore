@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.env
+.venv/
+__pycache__/
+*.py[cod]
+services/api/uploads/
+services/api/services/api/uploads/
+services/api/data/
+.DS_Store

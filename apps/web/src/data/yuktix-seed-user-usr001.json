@@ -1,0 +1,742 @@
+{
+  "datasetUserId": "USR001",
+  "profiles": [
+    {
+      "_id": "PRO001",
+      "userId": "USR001",
+      "college": "Yuktix Demo University",
+      "department": "Electronics",
+      "semester": 3,
+      "dailyStudyGoalHours": 3,
+      "timezone": "Asia/Kolkata"
+    }
+  ],
+  "subjects": [
+    {
+      "_id": "SUB001_01",
+      "userId": "USR001",
+      "name": "Web Development",
+      "code": "CS302",
+      "credits": 3,
+      "color": "blue",
+      "createdAt": "2026-10-16T00:00:00Z"
+    },
+    {
+      "_id": "SUB001_02",
+      "userId": "USR001",
+      "name": "Database Management Systems",
+      "code": "CS202",
+      "credits": 3,
+      "color": "amber",
+      "createdAt": "2026-10-16T00:00:00Z"
+    },
+    {
+      "_id": "SUB001_03",
+      "userId": "USR001",
+      "name": "Mathematics III",
+      "code": "MA203",
+      "credits": 3,
+      "color": "amber",
+      "createdAt": "2026-10-16T00:00:00Z"
+    },
+    {
+      "_id": "SUB001_04",
+      "userId": "USR001",
+      "name": "Data Structures",
+      "code": "CS201",
+      "credits": 4,
+      "color": "blue",
+      "createdAt": "2026-10-16T00:00:00Z"
+    },
+    {
+      "_id": "SUB001_05",
+      "userId": "USR001",
+      "name": "Artificial Intelligence",
+      "code": "CS301",
+      "credits": 4,
+      "color": "amber",
+      "createdAt": "2026-10-16T00:00:00Z"
+    },
+    {
+      "_id": "SUB001_06",
+      "userId": "USR001",
+      "name": "Software Engineering",
+      "code": "CS206",
+      "credits": 4,
+      "color": "violet",
+      "createdAt": "2026-10-16T00:00:00Z"
+    }
+  ],
+  "tasks": [
+    {
+      "_id": "TSK001_01",
+      "userId": "USR001",
+      "subjectId": "SUB001_02",
+      "title": "Solve practice problems – Database Management Systems",
+      "description": "Demo task data for testing the Yuktix task manager.",
+      "priority": "low",
+      "status": "in_progress",
+      "dueDate": "2027-01-13T00:00:00Z",
+      "completedAt": null,
+      "createdAt": "2026-12-01T00:00:00Z"
+    },
+    {
+      "_id": "TSK001_02",
+      "userId": "USR001",
+      "subjectId": "SUB001_03",
+      "title": "Complete assignment – Mathematics III",
+      "description": "Demo task data for testing the Yuktix task manager.",
+      "priority": "medium",
+      "status": "todo",
+      "dueDate": "2026-12-06T00:00:00Z",
+      "completedAt": null,
+      "createdAt": "2026-11-22T00:00:00Z"
+    },
+    {
+      "_id": "TSK001_03",
+      "userId": "USR001",
+      "subjectId": "SUB001_05",
+      "title": "Read textbook chapter – Artificial Intelligence",
+      "description": "Demo task data for testing the Yuktix task manager.",
+      "priority": "medium",
+      "status": "completed",
+      "dueDate": "2026-12-16T00:00:00Z",
+      "completedAt": "2026-12-12T00:00:00Z",
+      "createdAt": "2026-12-07T00:00:00Z"
+    },
+    {
+      "_id": "TSK001_04",
+      "userId": "USR001",
+      "subjectId": "SUB001_04",
+      "title": "Prepare presentation – Data Structures",
+      "description": "Demo task data for testing the Yuktix task manager.",
+      "priority": "high",
+      "status": "in_progress",
+      "dueDate": "2026-12-05T00:00:00Z",
+      "completedAt": null,
+      "createdAt": "2026-11-21T00:00:00Z"
+    },
+    {
+      "_id": "TSK001_05",
+      "userId": "USR001",
+      "subjectId": "SUB001_05",
+      "title": "Complete assignment – Artificial Intelligence",
+      "description": "Demo task data for testing the Yuktix task manager.",
+      "priority": "high",
+      "status": "completed",
+      "dueDate": "2026-12-12T00:00:00Z",
+      "completedAt": "2026-12-11T00:00:00Z",
+      "createdAt": "2026-11-26T00:00:00Z"
+    },
+    {
+      "_id": "TSK001_06",
+      "userId": "USR001",
+      "subjectId": "SUB001_01",
+      "title": "Prepare lab record – Web Development",
+      "description": "Demo task data for testing the Yuktix task manager.",
+      "priority": "medium",
+      "status": "completed",
+      "dueDate": "2026-12-14T00:00:00Z",
+      "completedAt": "2026-12-11T00:00:00Z",
+      "createdAt": "2026-11-21T00:00:00Z"
+    },
+    {
+      "_id": "TSK001_07",
+      "userId": "USR001",
+      "subjectId": "SUB001_02",
+      "title": "Read textbook chapter – Database Management Systems",
+      "description": "Demo task data for testing the Yuktix task manager.",
+      "priority": "medium",
+      "status": "in_progress",
+      "dueDate": "2026-12-23T00:00:00Z",
+      "completedAt": null,
+      "createdAt": "2026-12-10T00:00:00Z"
+    },
+    {
+      "_id": "TSK001_08",
+      "userId": "USR001",
+      "subjectId": "SUB001_05",
+      "title": "Read textbook chapter – Artificial Intelligence",
+      "description": "Demo task data for testing the Yuktix task manager.",
+      "priority": "low",
+      "status": "todo",
+      "dueDate": "2027-01-09T00:00:00Z",
+      "completedAt": null,
+      "createdAt": "2026-12-04T00:00:00Z"
+    },
+    {
+      "_id": "TSK001_09",
+      "userId": "USR001",
+      "subjectId": "SUB001_04",
+      "title": "Read textbook chapter – Data Structures",
+      "description": "Demo task data for testing the Yuktix task manager.",
+      "priority": "high",
+      "status": "todo",
+      "dueDate": "2026-12-24T00:00:00Z",
+      "completedAt": null,
+      "createdAt": "2026-11-30T00:00:00Z"
+    },
+    {
+      "_id": "TSK001_10",
+      "userId": "USR001",
+      "subjectId": "SUB001_06",
+      "title": "Prepare presentation – Software Engineering",
+      "description": "Demo task data for testing the Yuktix task manager.",
+      "priority": "low",
+      "status": "completed",
+      "dueDate": "2026-12-20T00:00:00Z",
+      "completedAt": "2026-12-19T00:00:00Z",
+      "createdAt": "2026-12-12T00:00:00Z"
+    }
+  ],
+  "exams": [
+    {
+      "_id": "EXM001_01",
+      "userId": "USR001",
+      "subjectId": "SUB001_03",
+      "title": "Mathematics III – Internal Assessment 1",
+      "examDate": "2027-01-12T00:00:00Z",
+      "durationMinutes": 90,
+      "syllabusTopics": [
+        "Unit I",
+        "Unit II",
+        "Important problems",
+        "Previous year questions"
+      ],
+      "preparationPercent": 18
+    },
+    {
+      "_id": "EXM001_02",
+      "userId": "USR001",
+      "subjectId": "SUB001_02",
+      "title": "Database Management Systems – Internal Assessment 2",
+      "examDate": "2027-01-23T00:00:00Z",
+      "durationMinutes": 120,
+      "syllabusTopics": [
+        "Unit I",
+        "Unit II",
+        "Important problems",
+        "Previous year questions"
+      ],
+      "preparationPercent": 50
+    },
+    {
+      "_id": "EXM001_03",
+      "userId": "USR001",
+      "subjectId": "SUB001_02",
+      "title": "Database Management Systems – Internal Assessment 3",
+      "examDate": "2027-01-28T00:00:00Z",
+      "durationMinutes": 90,
+      "syllabusTopics": [
+        "Unit I",
+        "Unit II",
+        "Important problems",
+        "Previous year questions"
+      ],
+      "preparationPercent": 60
+    }
+  ],
+  "notes": [
+    {
+      "_id": "NOT001_01",
+      "userId": "USR001",
+      "subjectId": "SUB001_03",
+      "title": "Mathematics III – Unit 1 Notes",
+      "fileName": "mathematics_iii_unit_1.pdf",
+      "fileUrl": null,
+      "summary": "Demo summary: key concepts, definitions, examples and revision points. Replace with extracted PDF content after upload.",
+      "status": "demo_summary"
+    },
+    {
+      "_id": "NOT001_02",
+      "userId": "USR001",
+      "subjectId": "SUB001_02",
+      "title": "Database Management Systems – Unit 2 Notes",
+      "fileName": "database_management_systems_unit_2.pdf",
+      "fileUrl": null,
+      "summary": "Demo summary: key concepts, definitions, examples and revision points. Replace with extracted PDF content after upload.",
+      "status": "demo_summary"
+    },
+    {
+      "_id": "NOT001_03",
+      "userId": "USR001",
+      "subjectId": "SUB001_01",
+      "title": "Web Development – Unit 3 Notes",
+      "fileName": "web_development_unit_3.pdf",
+      "fileUrl": null,
+      "summary": "Demo summary: key concepts, definitions, examples and revision points. Replace with extracted PDF content after upload.",
+      "status": "demo_summary"
+    }
+  ],
+  "notifications": [
+    {
+      "_id": "N001_01",
+      "userId": "USR001",
+      "title": "Upcoming deadline",
+      "message": "This is a sample notification for testing the Yuktix notification center.",
+      "type": "exam",
+      "read": false,
+      "createdAt": "2026-12-08T00:00:00Z"
+    },
+    {
+      "_id": "N001_02",
+      "userId": "USR001",
+      "title": "Study goal reminder",
+      "message": "This is a sample notification for testing the Yuktix notification center.",
+      "type": "task",
+      "read": true,
+      "createdAt": "2026-12-06T00:00:00Z"
+    },
+    {
+      "_id": "N001_03",
+      "userId": "USR001",
+      "title": "Exam preparation reminder",
+      "message": "This is a sample notification for testing the Yuktix notification center.",
+      "type": "task",
+      "read": true,
+      "createdAt": "2026-12-12T00:00:00Z"
+    }
+  ],
+  "quizzes": [
+    {
+      "_id": "QUI001_01",
+      "userId": "USR001",
+      "subjectId": "SUB001_05",
+      "title": "Artificial Intelligence Practice Quiz 1",
+      "difficulty": "hard",
+      "questionCount": 10,
+      "source": "sample_seed_data",
+      "createdAt": "2026-11-10T00:00:00Z"
+    },
+    {
+      "_id": "QUI001_02",
+      "userId": "USR001",
+      "subjectId": "SUB001_01",
+      "title": "Web Development Practice Quiz 2",
+      "difficulty": "hard",
+      "questionCount": 10,
+      "source": "sample_seed_data",
+      "createdAt": "2026-11-14T00:00:00Z"
+    },
+    {
+      "_id": "QUI001_03",
+      "userId": "USR001",
+      "subjectId": "SUB001_01",
+      "title": "Web Development Practice Quiz 3",
+      "difficulty": "hard",
+      "questionCount": 10,
+      "source": "sample_seed_data",
+      "createdAt": "2026-12-09T00:00:00Z"
+    }
+  ],
+  "quizAttempts": [
+    {
+      "_id": "ATT001_01",
+      "userId": "USR001",
+      "quizId": "QUI001_01",
+      "scorePercent": 42,
+      "correctAnswers": 4,
+      "totalQuestions": 10,
+      "timeTakenSeconds": 571,
+      "attemptedAt": "2026-12-14T00:00:00Z"
+    },
+    {
+      "_id": "ATT001_02",
+      "userId": "USR001",
+      "quizId": "QUI001_02",
+      "scorePercent": 99,
+      "correctAnswers": 10,
+      "totalQuestions": 10,
+      "timeTakenSeconds": 793,
+      "attemptedAt": "2026-12-10T00:00:00Z"
+    },
+    {
+      "_id": "ATT001_03",
+      "userId": "USR001",
+      "quizId": "QUI001_03",
+      "scorePercent": 58,
+      "correctAnswers": 6,
+      "totalQuestions": 10,
+      "timeTakenSeconds": 320,
+      "attemptedAt": "2026-11-26T00:00:00Z"
+    }
+  ],
+  "studyPlans": [
+    {
+      "_id": "PLN001",
+      "userId": "USR001",
+      "date": "2026-12-15",
+      "availableHours": 6,
+      "status": "generated_demo",
+      "items": [
+        {
+          "subjectId": "SUB001_03",
+          "subjectName": "Mathematics III",
+          "durationMinutes": 30,
+          "activity": "Revision"
+        },
+        {
+          "subjectId": "SUB001_02",
+          "subjectName": "Database Management Systems",
+          "durationMinutes": 30,
+          "activity": "Revision"
+        },
+        {
+          "subjectId": "SUB001_06",
+          "subjectName": "Software Engineering",
+          "durationMinutes": 45,
+          "activity": "Revision"
+        }
+      ]
+    }
+  ],
+  "studySessions": [
+    {
+      "_id": "SES001_01",
+      "userId": "USR001",
+      "subjectId": "SUB001_06",
+      "startTime": "2026-10-17T22:00:00Z",
+      "endTime": "2026-10-17T22:45:00Z",
+      "durationMinutes": 45,
+      "sessionType": "revision",
+      "completed": true
+    },
+    {
+      "_id": "SES001_02",
+      "userId": "USR001",
+      "subjectId": "SUB001_05",
+      "startTime": "2026-10-07T20:00:00Z",
+      "endTime": "2026-10-07T21:30:00Z",
+      "durationMinutes": 90,
+      "sessionType": "reading",
+      "completed": false
+    },
+    {
+      "_id": "SES001_03",
+      "userId": "USR001",
+      "subjectId": "SUB001_04",
+      "startTime": "2026-10-29T21:00:00Z",
+      "endTime": "2026-10-29T21:30:00Z",
+      "durationMinutes": 30,
+      "sessionType": "reading",
+      "completed": true
+    },
+    {
+      "_id": "SES001_04",
+      "userId": "USR001",
+      "subjectId": "SUB001_01",
+      "startTime": "2026-11-30T22:00:00Z",
+      "endTime": "2026-11-30T23:30:00Z",
+      "durationMinutes": 90,
+      "sessionType": "revision",
+      "completed": true
+    },
+    {
+      "_id": "SES001_05",
+      "userId": "USR001",
+      "subjectId": "SUB001_04",
+      "startTime": "2026-09-29T23:00:00Z",
+      "endTime": "2026-09-29T23:50:00Z",
+      "durationMinutes": 50,
+      "sessionType": "reading",
+      "completed": true
+    },
+    {
+      "_id": "SES001_06",
+      "userId": "USR001",
+      "subjectId": "SUB001_04",
+      "startTime": "2026-10-08T20:00:00Z",
+      "endTime": "2026-10-08T21:00:00Z",
+      "durationMinutes": 60,
+      "sessionType": "focused_study",
+      "completed": true
+    },
+    {
+      "_id": "SES001_07",
+      "userId": "USR001",
+      "subjectId": "SUB001_01",
+      "startTime": "2026-09-18T16:00:00Z",
+      "endTime": "2026-09-18T18:00:00Z",
+      "durationMinutes": 120,
+      "sessionType": "practice",
+      "completed": true
+    },
+    {
+      "_id": "SES001_08",
+      "userId": "USR001",
+      "subjectId": "SUB001_03",
+      "startTime": "2026-11-30T20:00:00Z",
+      "endTime": "2026-11-30T20:50:00Z",
+      "durationMinutes": 50,
+      "sessionType": "revision",
+      "completed": true
+    },
+    {
+      "_id": "SES001_09",
+      "userId": "USR001",
+      "subjectId": "SUB001_06",
+      "startTime": "2026-11-11T16:00:00Z",
+      "endTime": "2026-11-11T18:00:00Z",
+      "durationMinutes": 120,
+      "sessionType": "revision",
+      "completed": true
+    },
+    {
+      "_id": "SES001_10",
+      "userId": "USR001",
+      "subjectId": "SUB001_01",
+      "startTime": "2026-09-25T20:00:00Z",
+      "endTime": "2026-09-25T22:00:00Z",
+      "durationMinutes": 120,
+      "sessionType": "revision",
+      "completed": true
+    },
+    {
+      "_id": "SES001_11",
+      "userId": "USR001",
+      "subjectId": "SUB001_02",
+      "startTime": "2026-10-06T12:00:00Z",
+      "endTime": "2026-10-06T13:00:00Z",
+      "durationMinutes": 60,
+      "sessionType": "focused_study",
+      "completed": true
+    },
+    {
+      "_id": "SES001_12",
+      "userId": "USR001",
+      "subjectId": "SUB001_04",
+      "startTime": "2026-12-12T23:00:00Z",
+      "endTime": "2026-12-12T23:45:00Z",
+      "durationMinutes": 45,
+      "sessionType": "practice",
+      "completed": true
+    },
+    {
+      "_id": "SES001_13",
+      "userId": "USR001",
+      "subjectId": "SUB001_02",
+      "startTime": "2026-10-03T23:00:00Z",
+      "endTime": "2026-10-03T23:25:00Z",
+      "durationMinutes": 25,
+      "sessionType": "reading",
+      "completed": true
+    },
+    {
+      "_id": "SES001_14",
+      "userId": "USR001",
+      "subjectId": "SUB001_05",
+      "startTime": "2026-11-28T22:00:00Z",
+      "endTime": "2026-11-28T23:30:00Z",
+      "durationMinutes": 90,
+      "sessionType": "reading",
+      "completed": false
+    },
+    {
+      "_id": "SES001_15",
+      "userId": "USR001",
+      "subjectId": "SUB001_02",
+      "startTime": "2026-11-11T16:00:00Z",
+      "endTime": "2026-11-11T18:00:00Z",
+      "durationMinutes": 120,
+      "sessionType": "reading",
+      "completed": false
+    },
+    {
+      "_id": "SES001_16",
+      "userId": "USR001",
+      "subjectId": "SUB001_05",
+      "startTime": "2026-09-17T21:00:00Z",
+      "endTime": "2026-09-17T22:30:00Z",
+      "durationMinutes": 90,
+      "sessionType": "practice",
+      "completed": true
+    },
+    {
+      "_id": "SES001_17",
+      "userId": "USR001",
+      "subjectId": "SUB001_06",
+      "startTime": "2026-09-22T19:00:00Z",
+      "endTime": "2026-09-22T19:50:00Z",
+      "durationMinutes": 50,
+      "sessionType": "reading",
+      "completed": true
+    },
+    {
+      "_id": "SES001_18",
+      "userId": "USR001",
+      "subjectId": "SUB001_02",
+      "startTime": "2026-12-06T19:00:00Z",
+      "endTime": "2026-12-06T19:25:00Z",
+      "durationMinutes": 25,
+      "sessionType": "revision",
+      "completed": true
+    },
+    {
+      "_id": "SES001_19",
+      "userId": "USR001",
+      "subjectId": "SUB001_01",
+      "startTime": "2026-12-05T13:00:00Z",
+      "endTime": "2026-12-05T14:30:00Z",
+      "durationMinutes": 90,
+      "sessionType": "focused_study",
+      "completed": true
+    },
+    {
+      "_id": "SES001_20",
+      "userId": "USR001",
+      "subjectId": "SUB001_01",
+      "startTime": "2026-11-02T23:00:00Z",
+      "endTime": "2026-11-03T00:00:00Z",
+      "durationMinutes": 60,
+      "sessionType": "revision",
+      "completed": true
+    },
+    {
+      "_id": "SES001_21",
+      "userId": "USR001",
+      "subjectId": "SUB001_04",
+      "startTime": "2026-11-17T16:00:00Z",
+      "endTime": "2026-11-17T16:30:00Z",
+      "durationMinutes": 30,
+      "sessionType": "reading",
+      "completed": true
+    },
+    {
+      "_id": "SES001_22",
+      "userId": "USR001",
+      "subjectId": "SUB001_04",
+      "startTime": "2026-10-23T21:00:00Z",
+      "endTime": "2026-10-23T21:25:00Z",
+      "durationMinutes": 25,
+      "sessionType": "focused_study",
+      "completed": true
+    },
+    {
+      "_id": "SES001_23",
+      "userId": "USR001",
+      "subjectId": "SUB001_03",
+      "startTime": "2026-10-21T18:00:00Z",
+      "endTime": "2026-10-21T18:50:00Z",
+      "durationMinutes": 50,
+      "sessionType": "focused_study",
+      "completed": true
+    },
+    {
+      "_id": "SES001_24",
+      "userId": "USR001",
+      "subjectId": "SUB001_06",
+      "startTime": "2026-12-03T00:00:00Z",
+      "endTime": "2026-12-03T00:50:00Z",
+      "durationMinutes": 50,
+      "sessionType": "practice",
+      "completed": true
+    },
+    {
+      "_id": "SES001_25",
+      "userId": "USR001",
+      "subjectId": "SUB001_01",
+      "startTime": "2026-11-13T21:00:00Z",
+      "endTime": "2026-11-13T21:30:00Z",
+      "durationMinutes": 30,
+      "sessionType": "reading",
+      "completed": true
+    },
+    {
+      "_id": "SES001_26",
+      "userId": "USR001",
+      "subjectId": "SUB001_02",
+      "startTime": "2026-11-09T17:00:00Z",
+      "endTime": "2026-11-09T17:30:00Z",
+      "durationMinutes": 30,
+      "sessionType": "focused_study",
+      "completed": true
+    },
+    {
+      "_id": "SES001_27",
+      "userId": "USR001",
+      "subjectId": "SUB001_05",
+      "startTime": "2026-12-03T00:00:00Z",
+      "endTime": "2026-12-03T01:30:00Z",
+      "durationMinutes": 90,
+      "sessionType": "focused_study",
+      "completed": false
+    },
+    {
+      "_id": "SES001_28",
+      "userId": "USR001",
+      "subjectId": "SUB001_02",
+      "startTime": "2026-11-23T18:00:00Z",
+      "endTime": "2026-11-23T18:50:00Z",
+      "durationMinutes": 50,
+      "sessionType": "reading",
+      "completed": true
+    },
+    {
+      "_id": "SES001_29",
+      "userId": "USR001",
+      "subjectId": "SUB001_04",
+      "startTime": "2026-12-07T22:00:00Z",
+      "endTime": "2026-12-07T22:50:00Z",
+      "durationMinutes": 50,
+      "sessionType": "focused_study",
+      "completed": false
+    },
+    {
+      "_id": "SES001_30",
+      "userId": "USR001",
+      "subjectId": "SUB001_03",
+      "startTime": "2026-10-17T20:00:00Z",
+      "endTime": "2026-10-17T20:50:00Z",
+      "durationMinutes": 50,
+      "sessionType": "reading",
+      "completed": true
+    }
+  ],
+  "calendarEvents": [
+    {
+      "_id": "EVT001_01",
+      "userId": "USR001",
+      "title": "Assignment deadline",
+      "type": "personal",
+      "startAt": "2026-12-14T00:00:00Z",
+      "endAt": "2026-12-14T01:00:00Z",
+      "subjectId": "SUB001_01"
+    },
+    {
+      "_id": "EVT001_02",
+      "userId": "USR001",
+      "title": "Study session",
+      "type": "study",
+      "startAt": "2026-12-25T00:00:00Z",
+      "endAt": "2026-12-25T01:00:00Z",
+      "subjectId": "SUB001_04"
+    },
+    {
+      "_id": "EVT001_03",
+      "userId": "USR001",
+      "title": "Revision block",
+      "type": "revision",
+      "startAt": "2027-01-12T00:00:00Z",
+      "endAt": "2027-01-12T01:00:00Z",
+      "subjectId": "SUB001_02"
+    },
+    {
+      "_id": "EVT001_04",
+      "userId": "USR001",
+      "title": "Assignment deadline",
+      "type": "revision",
+      "startAt": "2026-12-30T00:00:00Z",
+      "endAt": "2026-12-30T01:00:00Z",
+      "subjectId": "SUB001_04"
+    }
+  ],
+  "userGoals": [
+    {
+      "_id": "GL001",
+      "userId": "USR001",
+      "dailyStudyGoalHours": 3,
+      "weeklyStudyGoalHours": 14,
+      "weeklyTaskGoal": 10
+    }
+  ]
+}

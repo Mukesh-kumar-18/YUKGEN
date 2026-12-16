@@ -493,8 +493,21 @@ learningRouter.get("/notes/:id/file", asyncHandler(async (request, response) => 
   response.type("application/pdf").sendFile(filePath);
 }));
 
-async function loadPdfBufferForNote(note: { fileData?: Buffer | null; storedName: string }): Promise<Buffer> {
-  if (note.fileData?.length) return note.fileData;
+function normalizeStoredBuffer(raw: unknown): Buffer | null {
+  if (!raw) return null;
+  if (Buffer.isBuffer(raw)) return raw.length > 0 ? raw : null;
+  if (raw instanceof Uint8Array) return raw.byteLength > 0 ? Buffer.from(raw) : null;
+  if (typeof raw === "object" && "buffer" in raw) {
+    const inner = (raw as { buffer: unknown }).buffer;
+    if (Buffer.isBuffer(inner)) return inner.length > 0 ? inner : null;
+    if (inner instanceof Uint8Array) return inner.byteLength > 0 ? Buffer.from(inner) : null;
+  }
+  return null;
+}
+
+async function loadPdfBufferForNote(note: { fileData?: unknown; storedName: string }): Promise<Buffer> {
+  const storedBuffer = normalizeStoredBuffer(note.fileData);
+  if (storedBuffer) return storedBuffer;
   const filePath = await findStoredNotePath(note.storedName);
   if (!filePath) throw new HttpError(404, "The attached PDF file is missing from storage.", "FILE_NOT_FOUND");
   return readFile(filePath);

@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+// @ts-expect-error pdfjs-dist legacy worker has no separate .d.ts file; static import ensures Vercel bundles it.
+import * as pdfjsWorker from "pdfjs-dist/legacy/build/pdf.worker.mjs";
 import { HttpError } from "./middleware.js";
+
+if (!(globalThis as { pdfjsWorker?: unknown }).pdfjsWorker) {
+  (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = pdfjsWorker;
+}
 
 const MAX_PDF_PAGES = 60;
 const MAX_EXTRACTED_CHARS = 180_000;
@@ -74,9 +80,17 @@ function extractPageText(items: unknown[]): string {
 }
 
 function classifyPdfError(error: unknown): HttpError {
+  console.error("PDF extraction error:", error);
   const name = error instanceof Error ? error.name : "";
   const message = error instanceof Error ? error.message.toLowerCase() : "";
 
+  if (message.includes("worker") || message.includes("cannot find module")) {
+    return new HttpError(
+      500,
+      "PDF parser worker failed to initialize on the server.",
+      "PDF_WORKER_ERROR",
+    );
+  }
   if (name === "PasswordException" || message.includes("password")) {
     return new HttpError(
       400,

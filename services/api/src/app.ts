@@ -227,9 +227,10 @@ async function generateLanguageModelText(
   return text;
 }
 
+app.set("trust proxy", 1);
 app.disable("x-powered-by");
 app.use(helmet());
-app.use(cors({ origin: config.WEB_ORIGIN, credentials: true }));
+app.use(cors({ origin: new URL(config.WEB_ORIGIN).origin, credentials: true }));
 app.use(express.json({ limit: "1mb" }));
 app.use(asyncHandler(async (_request, _response, next) => {
   await connectToDatabase();

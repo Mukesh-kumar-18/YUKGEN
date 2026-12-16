@@ -232,14 +232,14 @@ app.disable("x-powered-by");
 app.use(helmet());
 app.use(cors({ origin: new URL(config.WEB_ORIGIN).origin, credentials: true }));
 app.use(express.json({ limit: "1mb" }));
-app.use(asyncHandler(async (_request, _response, next) => {
-  await connectToDatabase();
-  next();
-}));
-
 app.get("/health", (_request, response) => {
   response.json({ status: "ok", service: "studysync-api" });
 });
+
+app.use("/api", asyncHandler(async (_request, _response, next) => {
+  await connectToDatabase();
+  next();
+}));
 
 app.post("/api/v1/ai/generate", authenticate, asyncHandler(async (request, response) => {
   const input = z.object({

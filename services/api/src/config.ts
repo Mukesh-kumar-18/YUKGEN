@@ -13,16 +13,23 @@ const developmentJwtSecret = "local-development-secret-change-me-32-characters";
 const configSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   API_PORT: z.coerce.number().int().positive().default(4000),
-  WEB_ORIGIN: z.string().url().default("http://localhost:5173"),
-  MONGODB_URI: z.string().min(1).default("mongodb://127.0.0.1:27017/studysync"),
-  JWT_SECRET: z.string().min(32).default(developmentJwtSecret),
-  JWT_EXPIRES_IN: z.enum(["15m", "1h", "24h"]).default("24h"),
-  UPLOAD_DIR: z.string().default("uploads"),
+  WEB_ORIGIN: z.string().trim().url().default("http://localhost:5173"),
+  MONGODB_URI: z.string().trim().min(1).default("mongodb://127.0.0.1:27017/studysync"),
+  JWT_SECRET: z.string().trim().min(32).default(developmentJwtSecret),
+  JWT_EXPIRES_IN: z
+    .string()
+    .trim()
+    .transform((value) => (value || "24h").toLowerCase())
+    .refine((value): value is `${number}${"s" | "m" | "h" | "d"}` => /^\d+(s|m|h|d)$/.test(value), {
+      message: "JWT_EXPIRES_IN must be a duration such as 15m, 1h, or 24h.",
+    })
+    .default("24h"),
+  UPLOAD_DIR: z.string().trim().default("uploads"),
   GEMINI_API_KEY: z.string().trim().default(""),
   GEMINI_MODEL: z.string().trim().transform((value) => value || "gemini-2.5-flash"),
-  LLM_API_BASE_URL: z.string().default(""),
-  LLM_API_KEY: z.string().default(""),
-  LLM_MODEL: z.string().default(""),
+  LLM_API_BASE_URL: z.string().trim().default(""),
+  LLM_API_KEY: z.string().trim().default(""),
+  LLM_MODEL: z.string().trim().default(""),
 }).superRefine((value, context) => {
   if (value.NODE_ENV === "production") {
     if (value.JWT_SECRET === developmentJwtSecret) {
@@ -49,7 +56,7 @@ const configSchema = z.object({
   }
 
   const llmSettings = [value.LLM_API_BASE_URL, value.LLM_API_KEY, value.LLM_MODEL];
-  if (llmSettings.some(Boolean) && !llmSettings.every(Boolean)) {
+  if (!value.GEMINI_API_KEY && llmSettings.some(Boolean) && !llmSettings.every(Boolean)) {
     context.addIssue({
       code: "custom",
       path: ["LLM_API_BASE_URL"],
@@ -69,4 +76,13 @@ const configSchema = z.object({
   }
 });
 
-export const config = configSchema.parse(process.env);
+const parsedConfig = configSchema.safeParse(process.env);
+if (!parsedConfig.success) {
+  console.error("Invalid backend environment configuration:", parsedConfig.error.issues.map((issue) => ({
+    path: issue.path.join("."),
+    message: issue.message,
+  })));
+  throw new Error(`Invalid backend environment configuration: ${parsedConfig.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}`);
+}
+
+export const config = parsedConfig.data;

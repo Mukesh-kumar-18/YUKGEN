@@ -1,11 +1,24 @@
 import { createHash } from "node:crypto";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-// @ts-expect-error pdfjs-dist legacy worker has no separate .d.ts file; static import ensures Vercel bundles it.
-import * as pdfjsWorker from "pdfjs-dist/legacy/build/pdf.worker.mjs";
 import { HttpError } from "./middleware.js";
 
-if (!(globalThis as { pdfjsWorker?: unknown }).pdfjsWorker) {
-  (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = pdfjsWorker;
+let pdfJsPromise: Promise<typeof import("pdfjs-dist/legacy/build/pdf.mjs")> | undefined;
+
+async function loadPdfJs() {
+  if (!pdfJsPromise) {
+    pdfJsPromise = (async () => {
+      if (!(globalThis as { pdfjsWorker?: unknown }).pdfjsWorker) {
+        try {
+          // @ts-expect-error pdfjs-dist legacy worker has no separate .d.ts file; dynamic import keeps cold start lean while allowing Vercel NFT to trace it.
+          const worker = await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
+          (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = worker;
+        } catch (error) {
+          console.warn("Could not preload pdfjsWorker:", error instanceof Error ? error.message : String(error));
+        }
+      }
+      return import("pdfjs-dist/legacy/build/pdf.mjs");
+    })();
+  }
+  return pdfJsPromise;
 }
 
 const MAX_PDF_PAGES = 60;
@@ -135,6 +148,7 @@ export async function extractPdfText(buffer: Buffer): Promise<PdfExtractionResul
 
   const contentHash = createHash("sha256").update(buffer).digest("hex");
 
+  const { getDocument } = await loadPdfJs();
   const loadingTask = getDocument({
     data: new Uint8Array(buffer),
     useSystemFonts: true,

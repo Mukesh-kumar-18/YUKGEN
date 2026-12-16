@@ -19,9 +19,10 @@ import { asyncHandler, authenticate, HttpError } from "./middleware.js";
 
 export const authRouter = Router();
 
+const isProduction = config.NODE_ENV === "production" || process.env.VERCEL === "1";
 const REFRESH_COOKIE = "studysync_refresh";
 const REFRESH_COOKIE_PATH = "/api/v1/auth";
-const REFRESH_COOKIE_SAME_SITE = config.NODE_ENV === "production" ? "none" : "lax";
+const REFRESH_COOKIE_SAME_SITE = isProduction ? "none" : "lax";
 const registerSchema = z.object({
   name: z.string().trim().min(1).max(100),
   email: z.email().max(254),
@@ -45,7 +46,7 @@ function publicUser(user: Account) {
 function setRefreshCookie(response: Response, value: string) {
   response.cookie(REFRESH_COOKIE, value, {
     httpOnly: true,
-    secure: config.NODE_ENV === "production",
+    secure: isProduction,
     sameSite: REFRESH_COOKIE_SAME_SITE,
     path: REFRESH_COOKIE_PATH,
     maxAge: AUTH_SESSION_MAX_AGE_MS,
@@ -55,7 +56,7 @@ function setRefreshCookie(response: Response, value: string) {
 function clearRefreshCookie(response: Response) {
   response.clearCookie(REFRESH_COOKIE, {
     httpOnly: true,
-    secure: config.NODE_ENV === "production",
+    secure: isProduction,
     sameSite: REFRESH_COOKIE_SAME_SITE,
     path: REFRESH_COOKIE_PATH,
   });
@@ -87,15 +88,18 @@ function hashRefreshSecret(secret: string) {
 }
 
 function hashesMatch(storedHash: string, candidateHash: string) {
+  if (typeof storedHash !== "string" || typeof candidateHash !== "string") return false;
+  if (!/^[0-9a-f]+$/i.test(storedHash) || !/^[0-9a-f]+$/i.test(candidateHash)) return false;
   const stored = Buffer.from(storedHash, "hex");
   const candidate = Buffer.from(candidateHash, "hex");
-  return stored.length === candidate.length && timingSafeEqual(stored, candidate);
+  return stored.length > 0 && stored.length === candidate.length && timingSafeEqual(stored, candidate);
 }
 
 function assertSameOrigin(request: Request) {
   const origin = request.get("origin");
   const allowedOrigin = new URL(config.WEB_ORIGIN).origin;
   if (origin !== allowedOrigin) {
+    console.warn("Auth origin rejected", { receivedOrigin: origin ?? null, allowedOrigin });
     throw new HttpError(403, "This authentication request came from an untrusted origin.", "INVALID_ORIGIN");
   }
 }
@@ -146,23 +150,41 @@ authRouter.post("/login", asyncHandler(async (request, response) => {
 
 authRouter.post("/refresh", asyncHandler(async (request, response) => {
   assertSameOrigin(request);
-  const parts = parseRefreshToken(readCookie(request, REFRESH_COOKIE));
-  if (!parts) rejectRefresh(response);
+  const rawCookie = readCookie(request, REFRESH_COOKIE);
+  const parts = parseRefreshToken(rawCookie);
+  if (!parts) {
+    console.info("Auth refresh rejected: missing or malformed cookie", { hasCookie: Boolean(rawCookie) });
+    rejectRefresh(response);
+  }
 
   const session = await getAuthSession(parts.sessionId);
-  if (!session || session.revokedAt || session.expiresAt <= new Date()) rejectRefresh(response);
+  if (!session || session.revokedAt || session.expiresAt <= new Date()) {
+    console.info("Auth refresh rejected: inactive or expired session", {
+      sessionFound: Boolean(session),
+      revoked: Boolean(session?.revokedAt),
+      expired: Boolean(session && session.expiresAt <= new Date()),
+    });
+    rejectRefresh(response);
+  }
   const currentHash = hashRefreshSecret(parts.secret);
-  if (!hashesMatch(session.tokenHash, currentHash)) rejectRefresh(response, false);
+  if (!hashesMatch(session.tokenHash, currentHash)) {
+    console.info("Auth refresh rejected: token hash mismatch");
+    rejectRefresh(response, false);
+  }
 
   const user = await getAccountById(session.userId);
   if (!user) {
+    console.info("Auth refresh rejected: user account missing");
     await revokeAuthSession(session.id, session.tokenHash);
     rejectRefresh(response);
   }
 
   const nextSecret = randomBytes(32).toString("base64url");
   const nextHash = hashRefreshSecret(nextSecret);
-  if (!(await rotateAuthSession(session.id, session.tokenHash, nextHash))) rejectRefresh(response, false);
+  if (!(await rotateAuthSession(session.id, session.tokenHash, nextHash))) {
+    console.info("Auth refresh rejected: rotation conflict");
+    rejectRefresh(response, false);
+  }
 
   setRefreshCookie(response, `${session.id}.${nextSecret}`);
   response.json({ token: issueAccessToken(user, session.id), user: publicUser(user) });

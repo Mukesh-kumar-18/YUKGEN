@@ -3,7 +3,7 @@ import express from "express";
 import multer from "multer";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
-import { access, unlink } from "node:fs/promises";
+import { access, readFile, unlink } from "node:fs/promises";
 import { basename, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { listAccounts } from "./accounts.js";
@@ -25,6 +25,7 @@ import {
 } from "./models.js";
 import { z } from "zod";
 import { asyncHandler, HttpError, parseObjectId } from "./middleware.js";
+import { extractPdfText, generateStructuredStudyGuide } from "./pdf.js";
 
 const require = createRequire(import.meta.url);
 const helmet = require("helmet") as (
@@ -64,7 +65,11 @@ async function findStoredNotePath(storedName: string) {
   return null;
 }
 
-async function generateLanguageModelText(prompt: string, systemInstruction?: string) {
+async function generateLanguageModelText(
+  prompt: string,
+  systemInstruction?: string,
+  options?: { maxTokens?: number },
+) {
   if (!config.LLM_API_BASE_URL || !config.LLM_API_KEY || !config.LLM_MODEL) {
     throw new HttpError(503, "AI generation is not configured.", "AI_NOT_CONFIGURED");
   }
@@ -89,7 +94,7 @@ async function generateLanguageModelText(prompt: string, systemInstruction?: str
             { role: "user", content: prompt },
           ],
           temperature: 0.4,
-          max_tokens: 2048,
+          max_tokens: options?.maxTokens ?? 2048,
         }),
       });
       if (!providerResponse.ok) {
@@ -409,17 +414,44 @@ learningRouter.post("/notes/upload", noteUpload.single("file"), asyncHandler(asy
     await validateNoteSubject(subjectId, request.user!.sub);
     const signature = file.buffer.subarray(0, 5).toString("ascii");
     if (signature !== "%PDF-") throw new HttpError(400, "The uploaded file is not a valid PDF.", "INVALID_PDF");
+
+    let extractedContent = "";
+    let pageCount: number | undefined;
+    let contentHash: string | undefined;
+    let truncated = false;
+    let extractionError: string | undefined;
+    let processingStatus: "uploaded" | "failed" = "uploaded";
+
+    try {
+      const extracted = await extractPdfText(file.buffer);
+      extractedContent = extracted.text;
+      pageCount = extracted.pageCount;
+      contentHash = extracted.contentHash;
+      truncated = extracted.truncated;
+    } catch (error) {
+      if (error instanceof HttpError && error.code === "SCANNED_OR_EMPTY_PDF") {
+        extractionError = error.message;
+        processingStatus = "failed";
+      } else {
+        throw error;
+      }
+    }
+
     const note = await NoteModel.create({
       userId: request.user!.sub,
       subjectId,
       title,
-      content: "",
+      content: extractedContent,
       originalName: basename(file.originalname).replace(/[\r\n"]/g, "_").slice(0, 255),
       storedName: `${randomUUID()}.pdf`,
       fileData: file.buffer,
       mimeType: "application/pdf",
       fileSize: file.size,
-      processingStatus: "uploaded",
+      pageCount,
+      contentHash,
+      truncated,
+      extractionError,
+      processingStatus,
     });
     response.status(201).json(note);
   } catch (error) {
@@ -459,6 +491,118 @@ learningRouter.get("/notes/:id/file", asyncHandler(async (request, response) => 
   const filePath = await findStoredNotePath(note.storedName);
   if (!filePath) throw new HttpError(404, "The attached file is missing from storage.", "FILE_NOT_FOUND");
   response.type("application/pdf").sendFile(filePath);
+}));
+
+async function loadPdfBufferForNote(note: { fileData?: Buffer | null; storedName: string }): Promise<Buffer> {
+  if (note.fileData?.length) return note.fileData;
+  const filePath = await findStoredNotePath(note.storedName);
+  if (!filePath) throw new HttpError(404, "The attached PDF file is missing from storage.", "FILE_NOT_FOUND");
+  return readFile(filePath);
+}
+
+learningRouter.post("/notes/:id/extract", asyncHandler(async (request, response) => {
+  const force = Boolean((request.body as { force?: boolean } | undefined)?.force);
+  const note = await NoteModel.findOne({
+    _id: parseObjectId(routeParam(request.params.id)),
+    userId: request.user!.sub,
+  }).select("+fileData");
+  if (!note) throw new HttpError(404, "Note not found", "NOT_FOUND");
+  if (note.mimeType !== "application/pdf") {
+    throw new HttpError(400, "Text extraction is only supported for PDF notes.", "NOT_A_PDF");
+  }
+  if (!force && note.content?.trim()) {
+    response.json({ note: note.toJSON(), cached: true });
+    return;
+  }
+
+  const buffer = await loadPdfBufferForNote(note);
+  try {
+    const extracted = await extractPdfText(buffer);
+    note.content = extracted.text;
+    note.pageCount = extracted.pageCount;
+    note.contentHash = extracted.contentHash;
+    note.truncated = extracted.truncated;
+    note.extractionError = undefined;
+    if (note.processingStatus === "failed") note.processingStatus = "uploaded";
+    await note.save();
+    response.json({ note: note.toJSON(), cached: false });
+  } catch (error) {
+    if (error instanceof HttpError) {
+      note.extractionError = error.message;
+      if (!note.summary) note.processingStatus = "failed";
+      await note.save();
+    }
+    throw error;
+  }
+}));
+
+learningRouter.post("/notes/:id/study-guide", asyncHandler(async (request, response) => {
+  const input = z.object({
+    regenerate: z.boolean().optional(),
+  }).parse(request.body ?? {});
+
+  const userId = request.user!.sub;
+  const note = await NoteModel.findOne({
+    _id: parseObjectId(routeParam(request.params.id)),
+    userId,
+  }).select("+fileData");
+  if (!note) throw new HttpError(404, "Note not found", "NOT_FOUND");
+
+  if (!input.regenerate && note.summary?.trim() && note.processingStatus === "ready") {
+    response.json({ note: note.toJSON(), cached: true });
+    return;
+  }
+
+  if (note.processingStatus === "processing") {
+    throw new HttpError(409, "A study guide is already being generated for this note.", "ALREADY_PROCESSING");
+  }
+
+  const previousStatus = note.processingStatus;
+  const previousSummary = note.summary;
+  note.processingStatus = "processing";
+  await note.save();
+
+  try {
+    if (note.mimeType === "application/pdf" && !note.content?.trim()) {
+      const buffer = await loadPdfBufferForNote(note);
+      const extracted = await extractPdfText(buffer);
+      note.content = extracted.text;
+      note.pageCount = extracted.pageCount;
+      note.contentHash = extracted.contentHash;
+      note.truncated = extracted.truncated;
+      note.extractionError = undefined;
+    }
+
+    const sourceText = note.content?.trim() ?? "";
+    if (!sourceText) {
+      throw new HttpError(422, "This note has no extractable text to generate a study guide.", "EMPTY_CONTENT");
+    }
+
+    const subject = note.subjectId
+      ? await SubjectModel.findOne({ _id: note.subjectId, userId }).select("name").lean<{ name?: string } | null>()
+      : null;
+
+    const { summary } = await generateStructuredStudyGuide({
+      title: note.title || note.originalName,
+      subjectName: subject?.name ?? "General",
+      text: sourceText,
+      truncated: Boolean(note.truncated),
+      callModel: generateLanguageModelText,
+    });
+
+    note.summary = summary;
+    note.processingStatus = "ready";
+    note.extractionError = undefined;
+    await note.save();
+    response.json({ note: note.toJSON(), cached: false });
+  } catch (error) {
+    note.processingStatus = previousSummary?.trim() ? "ready" : (previousStatus === "ready" ? "ready" : "failed");
+    if (error instanceof HttpError && error.code === "SCANNED_OR_EMPTY_PDF") {
+      note.extractionError = error.message;
+    }
+    await note.save().catch(() => undefined);
+    throw error;
+  }
 }));
 
 learningRouter.delete("/notes/:id", asyncHandler(async (request, response) => {

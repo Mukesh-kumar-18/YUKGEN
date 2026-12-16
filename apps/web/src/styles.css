@@ -527,3 +527,6 @@ button { cursor: pointer; }
 @media (max-width:700px) {
   .profile-detail-list,.settings-preference-grid { grid-template-columns:1fr }
 }
+.study-guide-actions { display:flex;flex-wrap:wrap;gap:8px;align-items:center }
+.study-guide-progress { margin:8px 0 12px;padding:10px 12px;border-radius:8px;background:#f3f2ff;color:#4f49b5;font-size:13px;font-weight:600 }
+:root[data-theme="dark"] .study-guide-progress { background:#2b2940;color:#c1bcff }

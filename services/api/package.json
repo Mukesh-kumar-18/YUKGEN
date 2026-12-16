@@ -23,6 +23,7 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.19.3",
     "multer": "^2.0.2",
+    "pdfjs-dist": "^6.5.438",
     "zod": "^4.1.12"
   },
   "devDependencies": {

@@ -10,6 +10,8 @@ import {
   ChevronRight,
   CircleHelp,
   Clock3,
+  Copy,
+  Download,
   LayoutDashboard,
   Library,
   Moon,
@@ -81,6 +83,10 @@ type NoteRecord = {
   updatedAt: string;
   pdfId?: string;
   fileName?: string;
+  pageCount?: number;
+  truncated?: boolean;
+  extractionError?: string;
+  processingStatus?: "uploaded" | "processing" | "ready" | "failed";
 };
 
 type CalendarEvent = { id: string; date: string; time: string; title: string; subject?: string; type?: string };
@@ -131,6 +137,9 @@ type NoteDocument = {
   originalName: string;
   mimeType?: string;
   fileSize?: number;
+  pageCount?: number;
+  truncated?: boolean;
+  extractionError?: string;
   processingStatus: "uploaded" | "processing" | "ready" | "failed";
   updatedAt: string;
 };
@@ -316,7 +325,47 @@ function toNoteRecord(record: NoteDocument, subjects: SubjectCard[]): NoteRecord
     summary: record.summary ?? "",
     updatedAt: Number.isNaN(updatedAt.getTime()) ? "Saved" : `Updated ${updatedAt.toLocaleDateString()}`,
     ...(record.mimeType === "application/pdf" ? { pdfId: record._id } : {}),
+    ...(typeof record.pageCount === "number" ? { pageCount: record.pageCount } : {}),
+    ...(record.truncated ? { truncated: true } : {}),
+    ...(record.extractionError ? { extractionError: record.extractionError } : {}),
+    processingStatus: record.processingStatus,
   };
+}
+
+async function requestNoteStudyGuide(noteId: string, regenerate = false) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 110_000);
+  try {
+    return await apiRequest<{ note: NoteDocument; cached: boolean }>(`/notes/${noteId}/study-guide`, {
+      method: "POST",
+      signal: controller.signal,
+      body: JSON.stringify({ regenerate }),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error("Study guide generation timed out. Please try again.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function downloadStudyGuideFile(note: NoteRecord) {
+  const safeTitle = (note.title || "study-guide")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "") || "study-guide";
+  const fileContents = `# ${note.title}\nSubject: ${note.subject}\n\n${note.summary}\n`;
+  const blob = new Blob([fileContents], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `${safeTitle}-study-guide.md`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
 function getSubjectRequestError(error: unknown, fallback: string) {
@@ -1624,7 +1673,10 @@ function SubjectsPage() {
     setRewriteError("");
     try {
       if (selectedNote.pdfId) {
-        throw new Error("The configured AI provider can summarize text notes, but not attached PDF files.");
+        const result = await requestNoteStudyGuide(selectedNote.id, Boolean(selectedNote.summary));
+        const updatedNote = toNoteRecord(result.note, subjects);
+        setNotes((current) => current.map((note) => note.id === selectedNote.id ? updatedNote : note));
+        return;
       }
       const summary = await generateText(
         studyGuidePrompt(selectedNote),
@@ -1729,7 +1781,9 @@ function NotesPage() {
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryProgress, setSummaryProgress] = useState("");
   const [summaryError, setSummaryError] = useState("");
+  const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null);
   const [showAddNote, setShowAddNote] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newSubjectId, setNewSubjectId] = useState("");
@@ -1808,12 +1862,20 @@ function NotesPage() {
     };
   }, [selectedNote?.pdfId]);
 
-  async function summarizeNote(note: NoteRecord) {
+  async function summarizeNote(note: NoteRecord, regenerate = false) {
     setSummaryLoading(true);
     setSummaryError("");
+    setSummaryProgress(
+      note.pdfId
+        ? "Extracting PDF text and generating AI study guide..."
+        : "Generating study guide...",
+    );
     try {
       if (note.pdfId) {
-        throw new Error("The configured AI provider can summarize text notes, but not attached PDF files.");
+        const result = await requestNoteStudyGuide(note.id, regenerate);
+        const updated = toNoteRecord(result.note, subjects);
+        setNotes((current) => current.map((item) => item.id === note.id ? updated : item));
+        return;
       }
       const text = await generateText(
         studyGuidePrompt(note),
@@ -1823,18 +1885,34 @@ function NotesPage() {
         method: "PATCH",
         body: JSON.stringify({ summary: text, processingStatus: "ready" }),
       });
-      const updated = { ...note, summary: text, updatedAt: `Updated ${new Date().toLocaleDateString()}` };
+      const updated = { ...note, summary: text, processingStatus: "ready" as const, updatedAt: `Updated ${new Date().toLocaleDateString()}` };
       setNotes((current) => current.map((item) => item.id === note.id ? updated : item));
     } catch (error) {
       setSummaryError(error instanceof Error ? error.message : "The note could not be summarized.");
     } finally {
       setSummaryLoading(false);
+      setSummaryProgress("");
+    }
+  }
+
+  async function copyStudyGuide(note: NoteRecord) {
+    if (!note.summary) return;
+    try {
+      await navigator.clipboard.writeText(formatStudyGuide(note.summary));
+      setCopiedNoteId(note.id);
+      setTimeout(() => {
+        setCopiedNoteId((current) => current === note.id ? null : current);
+      }, 2000);
+    } catch {
+      setSummaryError("Could not copy notes to clipboard.");
     }
   }
 
   async function openNote(note: NoteRecord) {
     setSelectedNoteId(note.id);
-    if (!note.summary) await summarizeNote(note);
+    setSummaryError("");
+    setCopiedNoteId(null);
+    if (!note.pdfId && !note.summary) await summarizeNote(note);
   }
 
   function preparePdfUpload(file?: File) {
@@ -1876,7 +1954,7 @@ function NotesPage() {
       setSelectedNoteId(note.id);
       setPendingUploadFile(null);
       setUploadSubjectId("");
-      setSummaryError("PDF saved. AI study guides are currently available for text notes only.");
+      setSummaryError(saved.extractionError ?? "");
     } catch (error) {
       const message = getSubjectRequestError(error, "Could not upload this note.");
       if (noteSaved) setSummaryError(message);
@@ -1954,10 +2032,56 @@ function NotesPage() {
         <div className="modal-backdrop" onMouseDown={() => setSelectedNoteId(null)}>
           <article className="note-detail-modal" role="dialog" aria-modal="true" aria-labelledby="note-detail-title" onMouseDown={(event) => event.stopPropagation()}>
             <button className="modal-close" onClick={() => setSelectedNoteId(null)} aria-label="Close note"><X size={18} /></button>
-            <div className="note-detail-heading"><span>{selectedNote.subject}</span><h2 id="note-detail-title">{selectedNote.title}</h2><p>{selectedNote.updatedAt}</p></div>
-            {pdfUrl && <iframe className="pdf-preview" title={`${selectedNote.title} PDF, first page`} src={`${pdfUrl}#page=1&toolbar=0&navpanes=0`} />}
-            <section className="note-original"><h3>Note content</h3><p>{selectedNote.pdfId ? "Uploaded PDF. Preview shows page 1 above." : selectedNote.content}</p></section>
-            <section className="note-summary-content"><div className="panel-heading"><h3>Study guide</h3><button className="secondary-button" onClick={() => void summarizeNote(selectedNote)} disabled={summaryLoading}>{summaryLoading ? "Writing..." : selectedNote.summary ? "Rewrite simply" : "Create study guide"}</button></div>{summaryError && <p className="note-error">{summaryError}</p>}{selectedNote.summary ? <p>{formatStudyGuide(selectedNote.summary)}</p> : <p>A clear study guide will appear here.</p>}</section>
+            <div className="note-detail-heading"><span>{selectedNote.subject}{selectedNote.pageCount ? ` · ${selectedNote.pageCount} page${selectedNote.pageCount === 1 ? "" : "s"}` : ""}</span><h2 id="note-detail-title">{selectedNote.title}</h2><p>{selectedNote.updatedAt}</p></div>
+            {pdfUrl && <iframe className="pdf-preview" title={`${selectedNote.title} PDF preview`} src={`${pdfUrl}#page=1&toolbar=1&navpanes=0`} />}
+            <section className="note-original">
+              <h3>{selectedNote.pdfId ? "Extracted PDF text" : "Note content"}</h3>
+              <p>
+                {selectedNote.pdfId
+                  ? (selectedNote.content
+                    ? `${selectedNote.content.slice(0, 1200)}${selectedNote.content.length > 1200 ? "\n\n... (truncated preview; full extracted text is used for the study guide)" : ""}`
+                    : (selectedNote.extractionError || "Uploaded PDF. Click \"Generate Study Guide\" below to extract text and create your study guide."))
+                  : selectedNote.content}
+              </p>
+            </section>
+            <section className="note-summary-content">
+              <div className="panel-heading">
+                <h3>Study guide</h3>
+                <div className="study-guide-actions">
+                  {selectedNote.summary && (
+                    <>
+                      <button type="button" className="secondary-button" onClick={() => void copyStudyGuide(selectedNote)} disabled={summaryLoading}>
+                        <Copy size={15} /> {copiedNoteId === selectedNote.id ? "Copied!" : "Copy Notes"}
+                      </button>
+                      <button type="button" className="secondary-button" onClick={() => downloadStudyGuideFile(selectedNote)} disabled={summaryLoading}>
+                        <Download size={15} /> Download Study Guide
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className={selectedNote.summary ? "secondary-button" : "primary-button"}
+                    onClick={() => void summarizeNote(selectedNote, Boolean(selectedNote.summary))}
+                    disabled={summaryLoading}
+                  >
+                    <Sparkles size={15} /> {summaryLoading
+                      ? "Generating..."
+                      : selectedNote.summary
+                        ? "Regenerate"
+                        : "Generate Study Guide"}
+                  </button>
+                </div>
+              </div>
+              {summaryLoading && (
+                <p className="study-guide-progress" role="status">
+                  {summaryProgress || "Generating study guide..."}
+                </p>
+              )}
+              {summaryError && <p className="note-error" role="alert">{summaryError}</p>}
+              {selectedNote.summary
+                ? <p>{formatStudyGuide(selectedNote.summary)}</p>
+                : !summaryLoading && <p>Click "Generate Study Guide" to create a structured AI study guide from this {selectedNote.pdfId ? "PDF" : "note"}.</p>}
+            </section>
           </article>
         </div>
       )}

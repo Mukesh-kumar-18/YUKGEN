@@ -483,3 +483,5 @@ app.get("/api/v1/admin/users", authenticate, requireAdmin, asyncHandler(async (_
 }));
 
 app.use(errorHandler);
+
+export default app;

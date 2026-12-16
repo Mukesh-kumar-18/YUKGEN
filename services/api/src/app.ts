@@ -1,7 +1,7 @@
 import cors from "cors";
 import express from "express";
 import multer from "multer";
-import helmet from "helmet";
+import * as helmetModule from "helmet";
 import { randomUUID } from "node:crypto";
 import { access, unlink } from "node:fs/promises";
 import { basename, isAbsolute, resolve } from "node:path";
@@ -27,6 +27,7 @@ import { z } from "zod";
 import { asyncHandler, HttpError, parseObjectId } from "./middleware.js";
 
 export const app = express();
+const helmet = helmetModule.default;
 const apiDirectory = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const notesDirectory = isAbsolute(config.UPLOAD_DIR) ? resolve(config.UPLOAD_DIR) : resolve(apiDirectory, config.UPLOAD_DIR);
 const legacyNotesDirectory = resolve(process.cwd(), "services/api/uploads");

@@ -110,12 +110,34 @@ async function generateGeminiText(
         ? (error as { status: number }).status
         : undefined;
       const message = error instanceof Error ? error.message : String(error);
-      console.error("Gemini API request failed", { status, model, message });
+      const lower = message.toLowerCase();
+      console.error("Gemini API request failed", { status, model });
       if ((status === 429 || status === 503) && attempt === 0) {
         await new Promise((resolve) => setTimeout(resolve, 1500));
         continue;
       }
-      if (status === 404 || message.toLowerCase().includes("not found")) {
+      if (status === 429 || lower.includes("quota") || lower.includes("resource_exhausted") || lower.includes("rate limit")) {
+        throw new HttpError(
+          429,
+          "Gemini API quota or rate limit exceeded. Please try again later.",
+          "AI_QUOTA_EXCEEDED",
+        );
+      }
+      if (
+        status === 401 ||
+        status === 403 ||
+        lower.includes("api key") ||
+        lower.includes("api_key_invalid") ||
+        lower.includes("permission_denied") ||
+        lower.includes("unauthenticated")
+      ) {
+        throw new HttpError(
+          502,
+          "The configured Gemini API key is invalid or lacks permission.",
+          "AI_INVALID_KEY",
+        );
+      }
+      if (status === 404 || lower.includes("not found")) {
         throw new HttpError(
           502,
           `Configured Gemini model "${model}" is unavailable for text generation.`,
@@ -144,7 +166,11 @@ async function generateLanguageModelText(
     return generateGeminiText(prompt, systemInstruction, options);
   }
   if (!config.LLM_API_BASE_URL || !config.LLM_API_KEY || !config.LLM_MODEL) {
-    throw new HttpError(503, "AI generation is not configured.", "AI_NOT_CONFIGURED");
+    throw new HttpError(
+      503,
+      "AI generation is not configured. Set GEMINI_API_KEY in the backend environment.",
+      "AI_NOT_CONFIGURED",
+    );
   }
   const baseUrl = config.LLM_API_BASE_URL.replace(/\/+$/, "");
   const url = baseUrl.endsWith("/chat/completions") ? baseUrl : `${baseUrl}/chat/completions`;

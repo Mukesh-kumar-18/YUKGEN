@@ -19,7 +19,7 @@ const configSchema = z.object({
   JWT_EXPIRES_IN: z.literal("15m").default("15m"),
   UPLOAD_DIR: z.string().default("uploads"),
   GEMINI_API_KEY: z.string().trim().default(""),
-  GEMINI_MODEL: z.string().trim().default("gemini-2.5-flash"),
+  GEMINI_MODEL: z.string().trim().transform((value) => value || "gemini-2.5-flash"),
   LLM_API_BASE_URL: z.string().default(""),
   LLM_API_KEY: z.string().default(""),
   LLM_MODEL: z.string().default(""),

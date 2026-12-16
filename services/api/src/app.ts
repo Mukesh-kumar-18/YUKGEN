@@ -1,3 +1,4 @@
+import { GoogleGenAI } from "@google/genai";
 import cors from "cors";
 import express from "express";
 import multer from "multer";
@@ -65,11 +66,83 @@ async function findStoredNotePath(storedName: string) {
   return null;
 }
 
+let geminiClient: GoogleGenAI | undefined;
+
+function getGeminiClient(): GoogleGenAI {
+  if (!geminiClient) {
+    geminiClient = new GoogleGenAI({ apiKey: config.GEMINI_API_KEY });
+  }
+  return geminiClient;
+}
+
+async function generateGeminiText(
+  prompt: string,
+  systemInstruction?: string,
+  options?: { maxTokens?: number },
+): Promise<string> {
+  const ai = getGeminiClient();
+  const model = config.GEMINI_MODEL || "gemini-2.5-flash";
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            ...(systemInstruction ? { systemInstruction } : {}),
+            temperature: 0.4,
+            maxOutputTokens: options?.maxTokens ?? 2048,
+          },
+        }),
+        new Promise<never>((_resolve, reject) => {
+          setTimeout(() => reject(new HttpError(503, "AI generation timed out. Please try again.", "AI_PROVIDER_TIMEOUT")), 45_000);
+        }),
+      ]);
+      const text = response.text?.trim() ?? "";
+      if (!text) {
+        throw new HttpError(502, "Gemini returned no text.", "AI_EMPTY_RESPONSE");
+      }
+      return text;
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      const status = typeof (error as { status?: unknown })?.status === "number"
+        ? (error as { status: number }).status
+        : undefined;
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("Gemini API request failed", { status, model, message });
+      if ((status === 429 || status === 503) && attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        continue;
+      }
+      if (status === 404 || message.toLowerCase().includes("not found")) {
+        throw new HttpError(
+          502,
+          `Configured Gemini model "${model}" is unavailable for text generation.`,
+          "AI_MODEL_NOT_FOUND",
+        );
+      }
+      throw new HttpError(
+        502,
+        process.env.NODE_ENV === "production"
+          ? "Gemini could not complete the request."
+          : `Gemini request failed: ${message}`,
+        "AI_PROVIDER_ERROR",
+      );
+    }
+  }
+
+  throw new HttpError(502, "Gemini could not complete the request.", "AI_PROVIDER_ERROR");
+}
+
 async function generateLanguageModelText(
   prompt: string,
   systemInstruction?: string,
   options?: { maxTokens?: number },
 ) {
+  if (config.GEMINI_API_KEY) {
+    return generateGeminiText(prompt, systemInstruction, options);
+  }
   if (!config.LLM_API_BASE_URL || !config.LLM_API_KEY || !config.LLM_MODEL) {
     throw new HttpError(503, "AI generation is not configured.", "AI_NOT_CONFIGURED");
   }

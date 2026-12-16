@@ -82,12 +82,15 @@ function extractPageText(items: unknown[]): string {
 function classifyPdfError(error: unknown): HttpError {
   console.error("PDF extraction error:", error);
   const name = error instanceof Error ? error.name : "";
-  const message = error instanceof Error ? error.message.toLowerCase() : "";
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const message = rawMessage.toLowerCase();
 
   if (message.includes("worker") || message.includes("cannot find module")) {
     return new HttpError(
       500,
-      "PDF parser worker failed to initialize on the server.",
+      process.env.NODE_ENV === "production"
+        ? "PDF parser worker failed to initialize on the server."
+        : `PDF parser worker failed to initialize: ${rawMessage}`,
       "PDF_WORKER_ERROR",
     );
   }
@@ -113,7 +116,9 @@ function classifyPdfError(error: unknown): HttpError {
   }
   return new HttpError(
     400,
-    "Could not read the uploaded PDF. Please verify the file and try again.",
+    process.env.NODE_ENV === "production"
+      ? "Could not read the uploaded PDF. Please verify the file and try again."
+      : `Could not read the uploaded PDF (${name || "Error"}: ${rawMessage}).`,
     "PDF_EXTRACTION_FAILED",
   );
 }

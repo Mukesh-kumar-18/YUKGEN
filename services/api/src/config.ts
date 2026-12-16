@@ -16,7 +16,7 @@ const configSchema = z.object({
   WEB_ORIGIN: z.string().url().default("http://localhost:5173"),
   MONGODB_URI: z.string().min(1).default("mongodb://127.0.0.1:27017/studysync"),
   JWT_SECRET: z.string().min(32).default(developmentJwtSecret),
-  JWT_EXPIRES_IN: z.literal("15m").default("15m"),
+  JWT_EXPIRES_IN: z.enum(["15m", "1h", "24h"]).default("24h"),
   UPLOAD_DIR: z.string().default("uploads"),
   GEMINI_API_KEY: z.string().trim().default(""),
   GEMINI_MODEL: z.string().trim().transform((value) => value || "gemini-2.5-flash"),

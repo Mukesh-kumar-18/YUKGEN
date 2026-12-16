@@ -7,9 +7,29 @@ const userSchema = new Schema(
     passwordHash: { type: String, select: false },
     role: { type: String, enum: ["student", "admin"], default: "student", required: true },
     timezone: { type: String, default: "UTC" },
+    dailyStudyGoalHours: { type: Number, min: 1, max: 24, default: 1 },
+    weekStartsOn: { type: String, enum: ["Monday", "Sunday"], default: "Monday" },
+    notificationPreferences: {
+      taskReminders: { type: Boolean, default: true },
+      studyPlanUpdates: { type: Boolean, default: true },
+      weeklyProgress: { type: Boolean, default: false },
+    },
   },
   { timestamps: true },
 );
+
+const authSessionSchema = new Schema(
+  {
+    sessionId: { type: String, required: true, unique: true },
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    tokenHash: { type: String, required: true },
+    lastUsedAt: { type: Date, default: Date.now },
+    expiresAt: { type: Date, required: true },
+    revokedAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: "authsessions" },
+);
+authSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 const ownedSchema = {
   userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
@@ -71,12 +91,21 @@ const noteSchema = new Schema(
     content: { type: String, maxlength: 200_000 },
     originalName: { type: String, required: true },
     storedName: { type: String, required: true, unique: true },
+    fileData: { type: Buffer, select: false },
     mimeType: { type: String, maxlength: 100 },
     fileSize: { type: Number, min: 0 },
     summary: { type: String },
     processingStatus: { type: String, enum: ["uploaded", "processing", "ready", "failed"], default: "uploaded" },
   },
-  { timestamps: true },
+  {
+    timestamps: true,
+    toJSON: {
+      transform: (_document, value) => {
+        delete value.fileData;
+        return value;
+      },
+    },
+  },
 );
 
 const quizSchema = new Schema(
@@ -85,7 +114,15 @@ const quizSchema = new Schema(
 );
 
 const studyPlanSchema = new Schema(
-  { ...ownedSchema, title: { type: String, required: true }, startDate: { type: Date, required: true }, endDate: { type: Date, required: true }, sessions: { type: [Schema.Types.Mixed], default: [] }, generationStatus: { type: String, enum: ["ready", "failed"], default: "ready" } },
+  {
+    ...ownedSchema,
+    title: { type: String, required: true },
+    startDate: { type: Date, required: true },
+    endDate: { type: Date, required: true },
+    sessions: { type: [Schema.Types.Mixed], default: [] },
+    summary: { type: String, maxlength: 200_000 },
+    generationStatus: { type: String, enum: ["ready", "failed"], default: "ready" },
+  },
   { timestamps: true },
 );
 
@@ -166,6 +203,7 @@ const chatHistorySchema = new Schema(
 
 export type User = InferSchemaType<typeof userSchema>;
 export const UserModel = mongoose.models.User ?? mongoose.model("User", userSchema);
+export const AuthSessionModel = mongoose.models.AuthSession ?? mongoose.model("AuthSession", authSessionSchema);
 export const SubjectModel = mongoose.models.Subject ?? mongoose.model("Subject", subjectSchema);
 export const TaskModel = mongoose.models.Task ?? mongoose.model("Task", taskSchema);
 export const ExamModel = mongoose.models.Exam ?? mongoose.model("Exam", examSchema);

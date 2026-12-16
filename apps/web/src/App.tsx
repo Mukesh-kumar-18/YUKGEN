@@ -27,7 +27,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { ApiError, apiRequest, apiRequestBlob, ensureAccessToken, revokeAuthSession, setAccessToken, type AuthUser } from "./api";
+import { ApiError, apiBaseUrl, apiRequest, apiRequestBlob, ensureAccessToken, revokeAuthSession, setAccessToken, type AuthUser } from "./api";
 import {
   Area,
   AreaChart,
@@ -38,12 +38,7 @@ import {
   YAxis,
 } from "recharts";
 import {
-  seedCalendarEvents,
-  seedExams,
-  seedNotes,
-  seedNotifications,
   seedProfile,
-  seedStudyPlan,
   seedStudySessions,
   seedSubjects,
   seedTasks,
@@ -63,15 +58,7 @@ type Task = {
   description?: string;
 };
 
-const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:4000/api/v1";
-const notesStorageKey = "yukgen-notes";
-const calendarStorageKey = "yukgen-calendar-events";
-const tasksStorageKey = "yukgen-tasks";
-const notificationSettingsKey = "yukgen-notification-settings";
-const preferencesKey = "yukgen-preferences";
-const focusStorageKey = "yukgen-focus-session";
-const legacyUserDataKeys = [tasksStorageKey, notesStorageKey, calendarStorageKey];
-const availableSubjects = seedSubjects.map((subject) => subject.name);
+const apiUrl = apiBaseUrl;
 const chartData = Array.from({ length: 7 }, (_, index) => {
   const date = new Date();
   date.setHours(0, 0, 0, 0);
@@ -98,6 +85,41 @@ type NoteRecord = {
 
 type CalendarEvent = { id: string; date: string; time: string; title: string; subject?: string; type?: string };
 type FocusSession = { durationMinutes: number; remainingSeconds: number; endsAt: number | null; running: boolean };
+type EventDocument = {
+  _id: string;
+  title: string;
+  subjectId?: string;
+  startAt: string;
+  type: "study" | "revision" | "deadline" | "other";
+};
+type StudyPlanDocument = {
+  _id: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  sessions: Array<{ date?: string; subject?: string; activity?: string; durationMinutes?: number }>;
+  summary?: string;
+};
+type NotificationDocument = {
+  _id: string;
+  title: string;
+  message: string;
+  readAt?: string;
+  createdAt: string;
+};
+type ProfileDocument = {
+  name: string;
+  email: string;
+  role: AuthUser["role"];
+  timezone: string;
+  dailyStudyGoalHours: number;
+  weekStartsOn: "Monday" | "Sunday";
+  notificationPreferences: {
+    taskReminders: boolean;
+    studyPlanUpdates: boolean;
+    weeklyProgress: boolean;
+  };
+};
 type SubjectDocument = { _id: string; name: string; color?: string; term?: string };
 type SubjectCard = { id: string; name: string; color: string; topic: string; progress: string; resources: string };
 type NoteDocument = {
@@ -178,57 +200,6 @@ type AnalyticsReport = {
   }>;
 };
 
-function readStoredJson<T>(key: string, fallback: T): T {
-  try {
-    const storageKey = getScopedStorageKey(key);
-    const stored = localStorage.getItem(storageKey);
-    if (!stored) return fallback;
-    const parsed = JSON.parse(stored) as T;
-    const migrated = migrateLegacyDemoContent(key, parsed);
-    if (migrated !== parsed) localStorage.setItem(storageKey, JSON.stringify(migrated));
-    return migrated;
-  } catch {
-    return fallback;
-  }
-}
-
-function migrateLegacyDemoContent<T>(key: string, value: T): T {
-  if (!Array.isArray(value)) return value;
-  if (key === tasksStorageKey) {
-    const taskRows = value as Task[];
-    const previousSamples = taskRows.filter((task) => typeof task.id === "number" && task.id >= 1 && task.id <= 3);
-    if (previousSamples.length) {
-      return [...seedTasks, ...taskRows.filter((task) => !(typeof task.id === "number" && task.id >= 1 && task.id <= 3))] as T;
-    }
-  }
-  if (key === notesStorageKey) {
-    const noteRows = value as NoteRecord[];
-    const previousSampleIds = ["seed-cellular-respiration", "seed-calculating-limits", "seed-poetry-analysis"];
-    const previousSamples = noteRows.filter((note) => previousSampleIds.includes(note.id));
-    if (previousSamples.length) {
-      return [...seedNotes, ...noteRows.filter((note) => !previousSampleIds.includes(note.id))] as T;
-    }
-  }
-  if (key === calendarStorageKey) {
-    const eventRows = value as CalendarEvent[];
-    const previousSampleIds = ["seed-biology", "seed-calculus", "seed-literature"];
-    const previousSamples = eventRows.filter((event) => previousSampleIds.includes(event.id));
-    if (previousSamples.length) {
-      return [...seedCalendarEvents, ...eventRows.filter((event) => !previousSampleIds.includes(event.id))] as T;
-    }
-  }
-  return value;
-}
-
-function getScopedStorageKey(key: string) {
-  const session = readSession();
-  return session ? `${key}:${session.user.id}` : key;
-}
-
-function saveStoredJson<T>(key: string, value: T) {
-  localStorage.setItem(getScopedStorageKey(key), JSON.stringify(value));
-}
-
 function dateKey(date: Date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -251,28 +222,24 @@ function studyGuidePrompt(note: NoteRecord) {
   return `Write clear study notes for a student using the source below. Use plain, natural language and short sentences, as if a teacher were explaining it in class. Keep only the important ideas, explain difficult words simply, and avoid robotic headings, repeated definitions, filler, or references to AI. Do not add facts that are not in the source.\n\nTitle: ${note.title}\nSubject: ${note.subject}\nSource: ${note.content}`;
 }
 
-async function generateWithGemini(prompt: string, options?: { systemInstruction?: string; mimeType?: string; data?: string }) {
+async function generateText(prompt: string, systemInstruction?: string) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 75_000);
-  let response: Response;
   try {
-    response = await fetch(`${apiUrl}/ai/generate`, {
+    const result = await apiRequest<{ text: string }>("/ai/generate", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       signal: controller.signal,
-      body: JSON.stringify({ prompt, ...options }),
+      body: JSON.stringify({ prompt, systemInstruction }),
     });
+    return result.text;
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
-      throw new Error("The Gemini request timed out. Please try again.");
+      throw new Error("AI generation timed out. Please try again.");
     }
     throw error;
   } finally {
     clearTimeout(timeout);
   }
-  const body = await response.json() as { text?: string; error?: { message?: string } };
-  if (!response.ok) throw new Error(body.error?.message ?? "Gemini request failed");
-  return body.text ?? "";
 }
 
 function readSession() {
@@ -327,6 +294,18 @@ function toExamCard(record: ExamDocument, subjects: SubjectCard[]): ExamCard {
   };
 }
 
+function toCalendarEvent(record: EventDocument, subjects: SubjectCard[]): CalendarEvent {
+  const start = new Date(record.startAt);
+  return {
+    id: record._id,
+    title: record.title,
+    date: dateKey(start),
+    time: start.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }),
+    subject: subjects.find((subject) => subject.id === record.subjectId)?.name,
+    type: record.type,
+  };
+}
+
 function toNoteRecord(record: NoteDocument, subjects: SubjectCard[]): NoteRecord {
   const updatedAt = new Date(record.updatedAt);
   return {
@@ -340,42 +319,10 @@ function toNoteRecord(record: NoteDocument, subjects: SubjectCard[]): NoteRecord
   };
 }
 
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
-    reader.onerror = () => reject(new Error("Could not read the file."));
-    reader.readAsDataURL(blob);
-  });
-}
-
 function getSubjectRequestError(error: unknown, fallback: string) {
   if (error instanceof ApiError && error.status === 0) return "Could not connect to StudySync. Check that the API is running and try again.";
   if (error instanceof TypeError) return "Could not connect to StudySync. Check that the API is running and try again.";
   return error instanceof Error ? error.message : fallback;
-}
-
-function getLegacySessionEmail() {
-  try {
-    const stored = localStorage.getItem("studysync-user");
-    if (!stored) return null;
-    const session = JSON.parse(stored) as { email?: unknown; user?: { email?: unknown } };
-    const email = session.user?.email ?? session.email;
-    return typeof email === "string" ? email.trim().toLowerCase() : null;
-  } catch {
-    return null;
-  }
-}
-
-function migrateLegacyUserData(email: string, userId: string) {
-  if (getLegacySessionEmail() !== email.trim().toLowerCase()) return;
-  for (const key of legacyUserDataKeys) {
-    const legacyValue = localStorage.getItem(key);
-    const accountKey = `${key}:${userId}`;
-    if (legacyValue && !localStorage.getItem(accountKey)) {
-      localStorage.setItem(accountKey, legacyValue);
-    }
-  }
 }
 
 function Protected({ children }: { children: React.ReactNode }) {
@@ -1048,8 +995,39 @@ function CalendarPage() {
   const [eventTitle, setEventTitle] = useState("");
   const [eventDate, setEventDate] = useState(dateKey(today));
   const [eventTime, setEventTime] = useState("15:30");
-  const [tasks, setTasks] = useState<Task[]>(() => readStoredJson(tasksStorageKey, seedTasks));
-  const [events, setEvents] = useState<CalendarEvent[]>(() => readStoredJson(calendarStorageKey, seedCalendarEvents));
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [calendarSubjects, setCalendarSubjects] = useState<SubjectCard[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [savingEvent, setSavingEvent] = useState(false);
+  const [calendarError, setCalendarError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setCalendarError("");
+    void Promise.all([
+      apiRequest<{ data: TaskDocument[] }>("/tasks?limit=100"),
+      apiRequest<{ data: SubjectDocument[] }>("/subjects?limit=100"),
+      apiRequest<{ data: EventDocument[] }>("/events?limit=100"),
+    ])
+      .then(([taskResult, subjectResult, eventResult]) => {
+        if (!active) return;
+        const subjects = subjectResult.data.map(toSubjectCard);
+        setCalendarSubjects(subjects);
+        setTasks(taskResult.data.map((task) => toTaskRecord(task, subjects)));
+        setEvents(eventResult.data.map((event) => toCalendarEvent(event, subjects)));
+      })
+      .catch((error: unknown) => {
+        if (active) setCalendarError(getSubjectRequestError(error, "Could not load calendar data."));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const monthStart = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1);
   const gridStart = new Date(monthStart);
@@ -1069,21 +1047,32 @@ function CalendarPage() {
     .filter((task) => task.dueDate === selectedDate)
     .sort((a, b) => (a.dueTime ?? "").localeCompare(b.dueTime ?? ""));
 
-  function addEvent() {
-    if (!eventTitle.trim() || !eventDate) return;
-    const newEvent = { id: crypto.randomUUID(), date: eventDate, time: eventTime, title: eventTitle.trim() };
-    setEvents((current) => {
-      const updated = [...current, newEvent];
-      saveStoredJson(calendarStorageKey, updated);
-      return updated;
-    });
-    setSelectedDate(eventDate);
-    setDateChosen(true);
-    setVisibleMonth(new Date(`${eventDate}T00:00:00`));
-    setEventTitle("");
-    setEventDate(selectedDate);
-    setEventTime("15:30");
-    setShowAdd(false);
+  async function addEvent() {
+    if (!eventTitle.trim() || !eventDate || savingEvent) return;
+    setSavingEvent(true);
+    setCalendarError("");
+    try {
+      const saved = await apiRequest<EventDocument>("/events", {
+        method: "POST",
+        body: JSON.stringify({
+          title: eventTitle.trim(),
+          startAt: new Date(`${eventDate}T${eventTime || "00:00"}:00`).toISOString(),
+          type: "study",
+        }),
+      });
+      setEvents((current) => [toCalendarEvent(saved, []), ...current]);
+      setSelectedDate(eventDate);
+      setDateChosen(true);
+      setVisibleMonth(new Date(`${eventDate}T00:00:00`));
+      setEventTitle("");
+      setEventDate(selectedDate);
+      setEventTime("15:30");
+      setShowAdd(false);
+    } catch (error) {
+      setCalendarError(getSubjectRequestError(error, "Could not save this calendar event."));
+    } finally {
+      setSavingEvent(false);
+    }
   }
 
   function changeMonth(offset: number) {
@@ -1099,10 +1088,18 @@ function CalendarPage() {
     }
   }
 
-  function toggleTask(id: Task["id"]) {
-    const updated = tasks.map((task) => task.id === id ? { ...task, done: !task.done } : task);
-    setTasks(updated);
-    saveStoredJson(tasksStorageKey, updated);
+  async function toggleTask(id: Task["id"]) {
+    const task = tasks.find((item) => String(item.id) === String(id));
+    if (!task) return;
+    try {
+      const updated = await apiRequest<TaskDocument>(`/tasks/${task.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: task.done ? "todo" : "done" }),
+      });
+      setTasks((current) => current.map((item) => String(item.id) === String(id) ? toTaskRecord(updated, calendarSubjects) : item));
+    } catch (error) {
+      setCalendarError(getSubjectRequestError(error, "Could not update this task."));
+    }
   }
 
   return (
@@ -1111,6 +1108,7 @@ function CalendarPage() {
         <div><p className="eyebrow">{visibleMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" }).toUpperCase()}</p><h2>Calendar</h2><p className="muted">Plan study sessions and keep deadlines in view.</p></div>
         <button className="primary-button" onClick={() => { setEventDate(selectedDate); setShowAdd(true); }}><Plus size={16} /> Add event</button>
       </section>
+      {calendarError && <p className="subject-form-error" role="alert">{calendarError}</p>}
       <section className={`calendar-layout${dateChosen ? "" : " calendar-no-agenda"}`}>
         <article className="panel calendar-panel">
           <div className="calendar-header">
@@ -1119,7 +1117,7 @@ function CalendarPage() {
             <div />
           </div>
           <div className="weekday-row">{labels.map((label) => <span key={label}>{label}</span>)}</div>
-          <div className="calendar-grid">
+          {loading ? <p className="subject-empty" role="status">Loading calendar...</p> : <div className="calendar-grid">
             {days.map((day) => {
               const key = dateKey(day);
               const dayEvents = events.filter((event) => event.date === key);
@@ -1141,7 +1139,7 @@ function CalendarPage() {
                 </button>
               );
             })}
-          </div>
+          </div>}
         </article>
         {dateChosen && <aside className="panel agenda-panel">
           <div className="panel-heading"><div><p className="section-kicker">{selectedDate === dateKey(today) ? "TODAY" : "SELECTED DATE"}</p><h3>{new Date(`${selectedDate}T00:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</h3></div></div>
@@ -1168,14 +1166,14 @@ function CalendarPage() {
       {showAdd && (
         <div className="modal-backdrop" onMouseDown={() => setShowAdd(false)}>
           <div className="modal" role="dialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}>
-            <button className="modal-close" onClick={() => setShowAdd(false)}><X size={18} /></button>
+            <button className="modal-close" onClick={() => setShowAdd(false)} disabled={savingEvent}><X size={18} /></button>
             <h3>Add calendar event</h3>
             <label>Event title<input value={eventTitle} onChange={(event) => setEventTitle(event.target.value)} placeholder="Study session" /></label>
             <div className="form-grid">
               <label>Date<input type="date" value={eventDate} onChange={(event) => setEventDate(event.target.value)} required /></label>
               <label>Time<input type="time" value={eventTime} onChange={(event) => setEventTime(event.target.value)} /></label>
             </div>
-            <button className="primary-button modal-action" onClick={addEvent}>Add event</button>
+            <button className="primary-button modal-action" onClick={() => void addEvent()} disabled={savingEvent || !eventTitle.trim()}>{savingEvent ? "Saving..." : "Add event"}</button>
           </div>
         </div>
       )}
@@ -1185,21 +1183,41 @@ function CalendarPage() {
 
 function FocusPage() {
   const defaultDuration = 25;
-  const [focus, setFocus] = useState<FocusSession>(() => {
-    const saved = readStoredJson<FocusSession>(focusStorageKey, {
-      durationMinutes: defaultDuration,
-      remainingSeconds: defaultDuration * 60,
-      endsAt: null,
-      running: false,
-    });
-    if (saved.running && saved.endsAt) {
-      const remainingSeconds = Math.max(0, Math.ceil((saved.endsAt - Date.now()) / 1000));
-      return { ...saved, remainingSeconds, endsAt: remainingSeconds > 0 ? saved.endsAt : null, running: remainingSeconds > 0 };
-    }
-    return { ...saved, endsAt: null, running: false };
+  const [focus, setFocus] = useState<FocusSession>({
+    durationMinutes: defaultDuration,
+    remainingSeconds: defaultDuration * 60,
+    endsAt: null,
+    running: false,
   });
-  const [tasks] = useState<Task[]>(() => readStoredJson(tasksStorageKey, seedTasks));
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [selectedTaskId, setSelectedTaskId] = useState("");
+  const [sessionMessage, setSessionMessage] = useState("");
+  const [sessionError, setSessionError] = useState("");
+  const [tasksLoading, setTasksLoading] = useState(true);
+  const sessionStartAt = useRef<number | null>(null);
+  const sessionSaved = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      apiRequest<{ data: TaskDocument[] }>("/tasks?limit=100"),
+      apiRequest<{ data: SubjectDocument[] }>("/subjects?limit=100"),
+    ])
+      .then(([taskResult, subjectResult]) => {
+        if (!active) return;
+        const subjects = subjectResult.data.map(toSubjectCard);
+        setTasks(taskResult.data.map((task) => toTaskRecord(task, subjects)));
+      })
+      .catch((error: unknown) => {
+        if (active) setSessionError(getSubjectRequestError(error, "Could not load tasks for your focus session."));
+      })
+      .finally(() => {
+        if (active) setTasksLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!focus.running || !focus.endsAt) return;
@@ -1216,8 +1234,30 @@ function FocusPage() {
   }, [focus.running, focus.endsAt]);
 
   useEffect(() => {
-    saveStoredJson(focusStorageKey, focus);
-  }, [focus]);
+    if (focus.running || focus.remainingSeconds !== 0 || !sessionStartAt.current || sessionSaved.current) return;
+    sessionSaved.current = true;
+    const endedAt = Date.now();
+    const task = tasks.find((item) => String(item.id) === selectedTaskId);
+    setSessionError("");
+    setSessionMessage("");
+    void apiRequest("/study-sessions", {
+      method: "POST",
+      body: JSON.stringify({
+        title: task?.title ?? "Focus session",
+        startAt: new Date(sessionStartAt.current).toISOString(),
+        endAt: new Date(endedAt).toISOString(),
+        durationMinutes: focus.durationMinutes,
+        status: "completed",
+        ...(task?.id ? { taskId: String(task.id) } : {}),
+        ...(task?.subjectId ? { subjectId: task.subjectId } : {}),
+      }),
+    })
+      .then(() => setSessionMessage("Completed focus session saved."))
+      .catch((error: unknown) => setSessionError(getSubjectRequestError(error, "Could not save your completed focus session.")))
+      .finally(() => {
+        sessionStartAt.current = null;
+      });
+  }, [focus.durationMinutes, focus.remainingSeconds, focus.running, selectedTaskId, tasks]);
 
   const activeTask = tasks.find((task) => String(task.id) === selectedTaskId && !task.done);
   const totalSeconds = focus.durationMinutes * 60;
@@ -1230,7 +1270,13 @@ function FocusPage() {
 
   function startOrResume() {
     const remainingSeconds = focus.remainingSeconds > 0 ? focus.remainingSeconds : focus.durationMinutes * 60;
+    if (!sessionStartAt.current || focus.remainingSeconds === 0) {
+      sessionStartAt.current = Date.now();
+      sessionSaved.current = false;
+    }
     setFocus({ ...focus, remainingSeconds, endsAt: Date.now() + remainingSeconds * 1000, running: true });
+    setSessionMessage("");
+    setSessionError("");
   }
 
   function pause() {
@@ -1239,6 +1285,8 @@ function FocusPage() {
   }
 
   function reset() {
+    sessionStartAt.current = null;
+    sessionSaved.current = false;
     setFocus({ ...focus, remainingSeconds: focus.durationMinutes * 60, endsAt: null, running: false });
   }
 
@@ -1249,8 +1297,9 @@ function FocusPage() {
       endsAt: null,
       running: false,
     };
+    sessionStartAt.current = null;
+    sessionSaved.current = false;
     setFocus(resetSession);
-    saveStoredJson(focusStorageKey, resetSession);
   }
 
   return (
@@ -1282,6 +1331,9 @@ function FocusPage() {
                 {tasks.filter((task) => !task.done).map((task) => <option key={task.id} value={task.id}>{task.title} · {task.subject}</option>)}
               </select>
             </label>
+            {tasksLoading && <p className="muted" role="status">Loading your saved tasks...</p>}
+            {sessionError && <p className="subject-form-error" role="alert">{sessionError}</p>}
+            {sessionMessage && <p className="save-confirmation" role="status">{sessionMessage}</p>}
             {activeTask && <p className="focus-selected-task"><Check size={15} /> Working on <strong>{activeTask.title}</strong></p>}
             <div className="focus-controls">
               <button type="button" className="primary-button focus-start-button" onClick={focus.running ? pause : startOrResume}>
@@ -1298,14 +1350,47 @@ function FocusPage() {
 }
 
 function PlannerPage() {
-  const [goal, setGoal] = useState(seedExams[0]?.title ?? "Study goals");
-  const [startDate, setStartDate] = useState(seedStudyPlan.date);
-  const [endDate, setEndDate] = useState(seedExams[0]?.examDate.slice(0, 10) ?? seedStudyPlan.date);
-  const [dailyTime, setDailyTime] = useState(String(seedProfile.dailyStudyGoalHours));
-  const [subjects, setSubjects] = useState(seedStudyPlan.items.map((item) => item.subjectName));
+  const [goal, setGoal] = useState("Study goals");
+  const [startDate, setStartDate] = useState(dateKey(new Date()));
+  const [endDate, setEndDate] = useState(() => {
+    const date = new Date();
+    date.setDate(date.getDate() + 7);
+    return dateKey(date);
+  });
+  const [dailyTime, setDailyTime] = useState("1");
+  const [subjects, setSubjects] = useState<string[]>([]);
+  const [subjectOptions, setSubjectOptions] = useState<SubjectCard[]>([]);
+  const [currentPlan, setCurrentPlan] = useState<StudyPlanDocument | null>(null);
   const [planText, setPlanText] = useState("");
   const [loading, setLoading] = useState(false);
-  const plannedMinutes = seedStudyPlan.items.reduce((total, item) => total + item.durationMinutes, 0);
+  const [loadingSavedData, setLoadingSavedData] = useState(true);
+  const [error, setError] = useState("");
+  const plannedMinutes = currentPlan?.sessions.reduce((total, item) => total + (item.durationMinutes ?? 0), 0) ?? 0;
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      apiRequest<{ data: SubjectDocument[] }>("/subjects?limit=100"),
+      apiRequest<{ data: StudyPlanDocument[] }>("/study-plans?limit=100"),
+    ])
+      .then(([subjectResult, planResult]) => {
+        if (!active) return;
+        const loadedSubjects = subjectResult.data.map(toSubjectCard);
+        setSubjectOptions(loadedSubjects);
+        const plan = planResult.data[0] ?? null;
+        setCurrentPlan(plan);
+        setPlanText(plan?.summary ?? "");
+      })
+      .catch((requestError: unknown) => {
+        if (active) setError(getSubjectRequestError(requestError, "Could not load your saved study plans."));
+      })
+      .finally(() => {
+        if (active) setLoadingSavedData(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   function toggleSubject(subject: string) {
     setSubjects((current) => current.includes(subject)
@@ -1314,16 +1399,41 @@ function PlannerPage() {
   }
 
   async function generatePlan() {
+    if (!goal.trim() || !startDate || !endDate || endDate < startDate || loading) return;
     setLoading(true);
+    setError("");
     setPlanText("");
     try {
-      const text = await generateWithGemini(
+      const text = await generateText(
         `Create a realistic daily study plan for: ${goal}. Date range: ${startDate} to ${endDate}. Daily study time: ${dailyTime} hours. Subjects: ${subjects.join(", ") || "General study"}. Format the result with a short summary and one bullet for each day.`,
-        { systemInstruction: "You are a practical academic study planner. Use concise, actionable language." },
+        "You are a practical academic study planner. Use concise, actionable language.",
       );
-      setPlanText(formatStudyGuide(text));
-    } catch (error) {
-      setPlanText(error instanceof Error ? error.message : "Could not generate the plan.");
+      const start = new Date(`${startDate}T00:00:00`);
+      const end = new Date(`${endDate}T00:00:00`);
+      const subjectNames = subjects.length ? subjects : ["General study"];
+      const sessions: StudyPlanDocument["sessions"] = [];
+      for (const date = new Date(start); date <= end; date.setDate(date.getDate() + 1)) {
+        sessions.push({
+          date: dateKey(date),
+          subject: subjectNames[sessions.length % subjectNames.length],
+          activity: goal.trim(),
+          durationMinutes: Number(dailyTime) * 60,
+        });
+      }
+      const saved = await apiRequest<StudyPlanDocument>("/study-plans/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          title: goal.trim(),
+          startDate: new Date(`${startDate}T00:00:00`).toISOString(),
+          endDate: new Date(`${endDate}T00:00:00`).toISOString(),
+          sessions,
+          summary: formatStudyGuide(text),
+        }),
+      });
+      setCurrentPlan(saved);
+      setPlanText(saved.summary ?? "");
+    } catch (requestError) {
+      setError(getSubjectRequestError(requestError, "Could not generate and save this study plan."));
     } finally {
       setLoading(false);
     }
@@ -1334,6 +1444,7 @@ function PlannerPage() {
       <section className="feature-heading">
         <div><p className="eyebrow">PERSONALIZED WITH AI</p><h2>AI Study Planner</h2><p className="muted">Turn your deadlines into a realistic study plan.</p></div>
       </section>
+      {error && <p className="subject-form-error" role="alert">{error}</p>}
       <section className="planner-layout">
         <article className="panel planner-form">
           <div className="planner-icon"><Sparkles size={22} /></div>
@@ -1342,27 +1453,29 @@ function PlannerPage() {
           <div className="form-grid"><label>Start date<input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} /></label><label>End date<input type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} /></label></div>
           <label>Daily study time<select value={dailyTime} onChange={(event) => setDailyTime(event.target.value)}><option value="1">1 hour</option><option value="2">2 hours</option><option value="3">3 hours</option></select></label>
           <label>Study subjects
-            <div className="subject-options">{availableSubjects.map((subject) => <button key={subject} className={subjects.includes(subject) ? "selected" : ""} onClick={() => toggleSubject(subject)}>{subject}</button>)}</div>
+            <div className="subject-options">{subjectOptions.map((subject) => <button type="button" key={subject.id} className={subjects.includes(subject.name) ? "selected" : ""} onClick={() => toggleSubject(subject.name)}>{subject.name}</button>)}</div>
           </label>
-          <button className="primary-button modal-action" onClick={generatePlan} disabled={loading}><Sparkles size={16} /> {loading ? "Generating..." : "Generate study plan"}</button>
+          {subjectOptions.length === 0 && <p className="muted">No saved subjects yet. The plan will use general study time.</p>}
+          <button className="primary-button modal-action" onClick={() => void generatePlan()} disabled={loading || !goal.trim() || endDate < startDate}><Sparkles size={16} /> {loading ? "Generating and saving..." : "Generate study plan"}</button>
         </article>
         <article className="panel planner-preview">
-          <div className="panel-heading"><div><p className="section-kicker">CURRENT PLAN · {seedStudyPlan.date}</p><h3>Demo study plan</h3></div><button className="range-button">{seedStudyPlan.availableHours} hours <ChevronDown size={14} /></button></div>
+          <div className="panel-heading"><div><p className="section-kicker">{currentPlan ? `SAVED PLAN · ${currentPlan.startDate.slice(0, 10)}` : "SAVED PLANS"}</p><h3>{currentPlan?.title ?? "No study plan yet"}</h3></div>{currentPlan && <span className="range-button">{currentPlan.sessions.length} days</span>}</div>
+          {loadingSavedData && <p className="subject-empty" role="status">Loading saved plans...</p>}
           {planText && <div className="gemini-result">{planText}</div>}
           <div className="plan-table-scroll">
             <table className="plan-table" aria-label="Demo study plan">
               <thead><tr><th scope="col">Day</th><th scope="col">Subject</th><th scope="col">Activity</th><th scope="col">Duration</th></tr></thead>
               <tbody>
-                {seedStudyPlan.items.map((item, index) => (
-                  <tr key={`${item.subjectId}-${item.activity}-${index}`}>
-                    <td>{new Date(`${seedStudyPlan.date}T00:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</td>
-                    <td><strong>{item.subjectName}</strong></td>
-                    <td>{item.activity}</td>
-                    <td>{item.durationMinutes} min</td>
+                {(currentPlan?.sessions ?? []).map((item, index) => (
+                  <tr key={`${currentPlan?._id}-${index}`}>
+                    <td>{item.date ? new Date(`${item.date}T00:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : "—"}</td>
+                    <td><strong>{item.subject ?? "General study"}</strong></td>
+                    <td>{item.activity ?? currentPlan?.title}</td>
+                    <td>{item.durationMinutes ?? 0} min</td>
                   </tr>
                 ))}
               </tbody>
-              <tfoot><tr><th scope="row" colSpan={3}>Planned total</th><td>{plannedMinutes} min</td></tr></tfoot>
+              {currentPlan && <tfoot><tr><th scope="row" colSpan={3}>Planned total</th><td>{plannedMinutes} min</td></tr></tfoot>}
             </table>
           </div>
         </article>
@@ -1510,17 +1623,13 @@ function SubjectsPage() {
     setRewritingNote(true);
     setRewriteError("");
     try {
-      let prompt = studyGuidePrompt(selectedNote);
-      let options: { systemInstruction: string; mimeType?: string; data?: string } = {
-        systemInstruction: "Write like a helpful teacher, not a chatbot. Keep it concise, clear, and natural.",
-      };
       if (selectedNote.pdfId) {
-        const pdf = await apiRequestBlob(`/notes/${selectedNote.id}/file`);
-        const data = await blobToBase64(pdf);
-        prompt = "Write concise, clear study notes from the attached PDF. Use plain, natural language and short sentences, as if a teacher were explaining it in class. Keep only the important ideas, explain difficult words simply, and avoid robotic headings, repeated definitions, filler, or references to AI. Do not add facts that are not in the PDF.";
-        options = { ...options, mimeType: "application/pdf", data };
+        throw new Error("The configured AI provider can summarize text notes, but not attached PDF files.");
       }
-      const summary = await generateWithGemini(prompt, options);
+      const summary = await generateText(
+        studyGuidePrompt(selectedNote),
+        "Write like a helpful teacher, not a chatbot. Keep it concise, clear, and natural.",
+      );
       await apiRequest<NoteDocument>(`/notes/${selectedNote.id}`, {
         method: "PATCH",
         body: JSON.stringify({ summary, processingStatus: "ready" }),
@@ -1703,18 +1812,12 @@ function NotesPage() {
     setSummaryLoading(true);
     setSummaryError("");
     try {
-      let options: { systemInstruction: string; mimeType?: string; data?: string } = {
-        systemInstruction: "Write like a helpful teacher, not a chatbot. Keep it concise, clear, and natural.",
-      };
-      let prompt = studyGuidePrompt(note);
       if (note.pdfId) {
-        const pdf = await apiRequestBlob(`/notes/${note.id}/file`);
-        prompt = "Write concise, clear study notes from the attached PDF. Use plain, natural language and short sentences, as if a teacher were explaining it in class. Keep only the important ideas, explain difficult words simply, and avoid robotic headings, repeated definitions, filler, or references to AI. Do not add facts that are not in the PDF.";
-        options = { ...options, mimeType: "application/pdf", data: await blobToBase64(pdf) };
+        throw new Error("The configured AI provider can summarize text notes, but not attached PDF files.");
       }
-      const text = await generateWithGemini(
-        prompt,
-        options,
+      const text = await generateText(
+        studyGuidePrompt(note),
+        "Write like a helpful teacher, not a chatbot. Keep it concise, clear, and natural.",
       );
       await apiRequest<NoteDocument>(`/notes/${note.id}`, {
         method: "PATCH",
@@ -1741,8 +1844,8 @@ function NotesPage() {
       if (fileRef.current) fileRef.current.value = "";
       return;
     }
-    if (file.size > 12 * 1024 * 1024) {
-      setActionError("PDFs must be 12 MB or smaller.");
+    if (file.size > 4 * 1024 * 1024) {
+      setActionError("PDFs must be 4 MB or smaller.");
       if (fileRef.current) fileRef.current.value = "";
       return;
     }
@@ -1773,17 +1876,7 @@ function NotesPage() {
       setSelectedNoteId(note.id);
       setPendingUploadFile(null);
       setUploadSubjectId("");
-      const data = await blobToBase64(file);
-      const text = await generateWithGemini(
-        "Write concise, clear study notes from the attached PDF. Use plain, natural language and short sentences, as if a teacher were explaining it in class. Keep only the important ideas, explain difficult words simply, and avoid robotic headings, repeated definitions, filler, or references to AI. Do not add facts that are not in the PDF.",
-        { systemInstruction: "Write like a helpful teacher, not a chatbot. Keep it concise, clear, and natural.", mimeType: file.type, data },
-      );
-      await apiRequest<NoteDocument>(`/notes/${note.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ summary: text, processingStatus: "ready" }),
-      });
-      const summarized = { ...note, summary: text, updatedAt: `Uploaded ${new Date().toLocaleDateString()}` };
-      setNotes((current) => current.map((item) => item.id === note.id ? summarized : item));
+      setSummaryError("PDF saved. AI study guides are currently available for text notes only.");
     } catch (error) {
       const message = getSubjectRequestError(error, "Could not upload this note.");
       if (noteSaved) setSummaryError(message);
@@ -2014,30 +2107,76 @@ function AnalyticsPage() {
 
 function ProfilePage() {
   const [activeTab, setActiveTab] = useState<"Profile" | "Notifications" | "Preferences">("Profile");
-  const [notifications, setNotifications] = useState(() => readStoredJson(notificationSettingsKey, {
+  const [notifications, setNotifications] = useState({
     taskReminders: true,
     studyPlanUpdates: true,
     weeklyProgress: false,
-  }));
-  const [preferences, setPreferences] = useState(() => readStoredJson(preferencesKey, {
-    dailyGoal: String(seedProfile.dailyStudyGoalHours),
-    timezone: readSession()?.user.timezone ?? seedProfile.timezone,
+  });
+  const [preferences, setPreferences] = useState({
+    dailyGoal: "1",
+    timezone: readSession()?.user.timezone ?? "UTC",
     weekStartsOn: "Monday",
-  }));
+  });
   const [saved, setSaved] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const session = readSession();
   const userName = session?.user.name ?? "Student";
   const initials = userName.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 
-  function saveSettings() {
-    if (activeTab === "Notifications") saveStoredJson(notificationSettingsKey, notifications);
-    if (activeTab === "Preferences") saveStoredJson(preferencesKey, preferences);
-    setSaved(true);
+  useEffect(() => {
+    let active = true;
+    void apiRequest<ProfileDocument>("/profile")
+      .then((profile) => {
+        if (!active) return;
+        setNotifications(profile.notificationPreferences);
+        setPreferences({
+          dailyGoal: String(profile.dailyStudyGoalHours),
+          timezone: profile.timezone,
+          weekStartsOn: profile.weekStartsOn,
+        });
+      })
+      .catch((requestError: unknown) => {
+        if (active) setError(getSubjectRequestError(requestError, "Could not load your saved profile settings."));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function saveSettings() {
+    if (activeTab === "Profile" || saving) return;
+    setSaving(true);
+    setSaved(false);
+    setError("");
+    const body = activeTab === "Notifications"
+      ? { notificationPreferences: notifications }
+      : {
+          dailyStudyGoalHours: Number(preferences.dailyGoal),
+          timezone: preferences.timezone,
+          weekStartsOn: preferences.weekStartsOn,
+        };
+    try {
+      await apiRequest<ProfileDocument>("/profile", {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
+      setSaved(true);
+    } catch (requestError) {
+      setError(getSubjectRequestError(requestError, "Could not save your settings."));
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
     <Shell title="Profile & Settings">
       <section className="feature-heading"><div><p className="eyebrow">ACCOUNT</p><h2>Profile & Settings</h2><p className="muted">Manage your personal information and preferences.</p></div></section>
+      {error && <p className="subject-form-error" role="alert">{error}</p>}
       <section className="settings-layout">
         <aside className="panel settings-nav">
           {[["Profile", UserRound], ["Notifications", Bell], ["Preferences", Settings]].map(([label, Icon]) => {
@@ -2058,6 +2197,7 @@ function ProfilePage() {
         )}
         {activeTab === "Notifications" && (
           <article className="panel profile-form settings-panel">
+            {loading ? <p className="subject-empty" role="status">Loading notification settings...</p> : <>
             <div className="settings-panel-heading"><div><p className="section-kicker">STAY INFORMED</p><h3>Notification settings</h3><p className="muted">Choose which updates you want to see in Yukgen.</p></div><Bell size={20} /></div>
             <div className="setting-options">
               {([
@@ -2071,20 +2211,23 @@ function ProfilePage() {
                 </label>
               ))}
             </div>
-            <button className="primary-button settings-save-button" onClick={saveSettings}>Save notification settings</button>
+            <button className="primary-button settings-save-button" onClick={() => void saveSettings()} disabled={saving}>{saving ? "Saving..." : "Save notification settings"}</button>
             {saved && <p className="save-confirmation" role="status">Notification settings saved.</p>}
+            </>}
           </article>
         )}
         {activeTab === "Preferences" && (
           <article className="panel profile-form settings-panel">
+            {loading ? <p className="subject-empty" role="status">Loading study preferences...</p> : <>
             <div className="settings-panel-heading"><div><p className="section-kicker">YOUR WORKSPACE</p><h3>Study preferences</h3><p className="muted">Set defaults for your weekly study routine.</p></div><Settings size={20} /></div>
             <div className="settings-preference-grid">
               <label>Daily study goal<select value={preferences.dailyGoal} onChange={(event) => { setPreferences((current) => ({ ...current, dailyGoal: event.target.value })); setSaved(false); }}><option value="1">1 hour</option><option value="2">2 hours</option><option value="3">3 hours</option></select></label>
               <label>Time zone<select value={preferences.timezone} onChange={(event) => { setPreferences((current) => ({ ...current, timezone: event.target.value })); setSaved(false); }}><option>UTC</option><option>Asia/Kolkata</option><option>America/New_York</option><option>Europe/London</option></select></label>
               <label>Week starts on<select value={preferences.weekStartsOn} onChange={(event) => { setPreferences((current) => ({ ...current, weekStartsOn: event.target.value })); setSaved(false); }}><option>Monday</option><option>Sunday</option></select></label>
             </div>
-            <button className="primary-button settings-save-button" onClick={saveSettings}>Save preferences</button>
+            <button className="primary-button settings-save-button" onClick={() => void saveSettings()} disabled={saving}>{saving ? "Saving..." : "Save preferences"}</button>
             {saved && <p className="save-confirmation" role="status">Study preferences saved.</p>}
+            </>}
           </article>
         )}
       </section>
@@ -2109,17 +2252,41 @@ function SearchPage() {
   const navigate = useNavigate();
   const [query, setQuery] = useState(params.get("q") ?? "");
   const [category, setCategory] = useState("All");
-  const [tasks] = useState<Task[]>(() => readStoredJson(tasksStorageKey, seedTasks));
-  const [notes] = useState(() => readStoredJson(notesStorageKey, seedNotes));
-  const [events] = useState(() => readStoredJson(calendarStorageKey, seedCalendarEvents));
+  const [records, setRecords] = useState<Array<{ id: string; title: string; type: string; subject: string; to: string }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const records = [
-    ...tasks.map((task) => ({ id: String(task.id), title: task.title, type: "Task", subject: task.subject, to: "/tasks" })),
-    ...notes.map((note) => ({ id: note.id, title: note.title, type: "Note", subject: note.subject, to: "/notes" })),
-    ...events.map((event) => ({ id: event.id, title: event.title, type: "Event", subject: event.subject ?? "General", to: "/calendar" })),
-    ...seedExams.map((exam) => ({ id: exam._id, title: exam.title, type: "Exam", subject: exam.subject, to: "/calendar" })),
-    { id: seedStudyPlan._id, title: `Study plan · ${seedStudyPlan.date}`, type: "Study plan", subject: seedStudyPlan.items.map((item) => item.subjectName).join(", "), to: "/planner" },
-  ];
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      apiRequest<{ data: TaskDocument[] }>("/tasks?limit=100"),
+      apiRequest<{ data: NoteDocument[] }>("/notes?limit=100"),
+      apiRequest<{ data: EventDocument[] }>("/events?limit=100"),
+      apiRequest<{ data: ExamDocument[] }>("/exams?limit=100"),
+      apiRequest<{ data: StudyPlanDocument[] }>("/study-plans?limit=100"),
+      apiRequest<{ data: SubjectDocument[] }>("/subjects?limit=100"),
+    ])
+      .then(([taskResult, noteResult, eventResult, examResult, planResult, subjectResult]) => {
+        if (!active) return;
+        const subjectsById = new Map(subjectResult.data.map((subject) => [subject._id, subject.name]));
+        setRecords([
+          ...taskResult.data.map((task) => ({ id: task._id, title: task.title, type: "Task", subject: subjectsById.get(task.subjectId ?? "") ?? "General", to: "/tasks" })),
+          ...noteResult.data.map((note) => ({ id: note._id, title: note.title, type: "Note", subject: subjectsById.get(note.subjectId ?? "") ?? "General", to: "/notes" })),
+          ...eventResult.data.map((event) => ({ id: event._id, title: event.title, type: "Event", subject: subjectsById.get(event.subjectId ?? "") ?? "General", to: "/calendar" })),
+          ...examResult.data.map((exam) => ({ id: exam._id, title: exam.title, type: "Exam", subject: subjectsById.get(exam.subjectId) ?? "General", to: "/exams" })),
+          ...planResult.data.map((plan) => ({ id: plan._id, title: `Study plan · ${plan.title}`, type: "Study plan", subject: plan.sessions.map((item) => item.subject ?? "").filter(Boolean).join(", "), to: "/planner" })),
+        ]);
+      })
+      .catch((requestError: unknown) => {
+        if (active) setError(getSubjectRequestError(requestError, "Could not load saved items for search."));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const normalizedQuery = query.trim().toLowerCase();
   const results = records.filter((record) => {
@@ -2139,6 +2306,7 @@ function SearchPage() {
       <section className="feature-heading">
         <div><p className="eyebrow">WORKSPACE SEARCH</p><h2>Search</h2><p className="muted">Find tasks, notes, study plans, and calendar events.</p></div>
       </section>
+      {error && <p className="subject-form-error" role="alert">{error}</p>}
       <section className="search-page-panel panel">
         <div className="search-page-input">
           <Search size={20} />
@@ -2161,7 +2329,7 @@ function SearchPage() {
           <strong>{normalizedQuery ? `Results for "${query}"` : "Recent items"}</strong>
           <span>{results.length} found</span>
         </div>
-        {results.length === 0 ? (
+        {loading ? <p className="subject-empty" role="status">Searching saved records...</p> : results.length === 0 ? (
           <div className="search-empty"><CircleHelp size={28} /><h3>No results found</h3><p>Try a different search term or category.</p></div>
         ) : results.map((result) => (
           <button className="search-result-row" key={`${result.type}-${result.id}`} onClick={() => navigate(result.to)}>
@@ -2179,31 +2347,78 @@ function SearchPage() {
 
 function NotificationsPage() {
   const navigate = useNavigate();
-  const [notifications, setNotifications] = useState(seedNotifications);
+  const [notifications, setNotifications] = useState<NotificationDocument[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
-  function openNotification(id: string, to: string) {
-    setNotifications((current) => current.map((item) => item.id === id ? { ...item, unread: false } : item));
-    navigate(to);
+  useEffect(() => {
+    let active = true;
+    void apiRequest<{ data: NotificationDocument[] }>("/notifications")
+      .then((result) => {
+        if (active) setNotifications(result.data);
+      })
+      .catch((requestError: unknown) => {
+        if (active) setError(getSubjectRequestError(requestError, "Could not load notifications."));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function openNotification(item: NotificationDocument) {
+    if (!item.readAt) {
+      try {
+        const updated = await apiRequest<NotificationDocument>(`/notifications/${item._id}/read`, { method: "PATCH" });
+        setNotifications((current) => current.map((notification) => notification._id === item._id ? updated : notification));
+      } catch (requestError) {
+        setError(getSubjectRequestError(requestError, "Could not mark this notification as read."));
+        return;
+      }
+    }
+    const title = item.title.toLowerCase();
+    navigate(title.includes("exam") ? "/exams" : title.includes("plan") ? "/planner" : "/tasks");
+  }
+
+  async function markAllAsRead() {
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await apiRequest<{ updated: number }>("/notifications/read-all", { method: "PATCH" });
+      const readAt = new Date().toISOString();
+      setNotifications((current) => current.map((item) => item.readAt ? item : { ...item, readAt }));
+    } catch (requestError) {
+      setError(getSubjectRequestError(requestError, "Could not mark notifications as read."));
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
     <Shell title="Notifications">
       <section className="feature-heading">
         <div><p className="eyebrow">UPDATES</p><h2>Notifications</h2><p className="muted">Stay informed about assignments and study sessions.</p></div>
-        <button className="secondary-button" onClick={() => setNotifications((current) => current.map((item) => ({ ...item, unread: false })))}>Mark all as read</button>
+        <button className="secondary-button" onClick={() => void markAllAsRead()} disabled={saving}>{saving ? "Saving..." : "Mark all as read"}</button>
       </section>
+      {error && <p className="subject-form-error" role="alert">{error}</p>}
       <section className="panel notifications-page">
-        {notifications.map((item) => (
-          <button className={`notification-row${item.unread ? " unread" : ""}`} key={item.id} onClick={() => openNotification(item.id, item.to)}>
-            <div className="notification-icon">
-              {item.type === "task" ? <Check size={18} /> : item.type === "calendar" ? <CalendarDays size={18} /> : <Sparkles size={18} />}
-            </div>
-            <div className="notification-copy"><strong>{item.title}</strong><span>{item.detail}</span></div>
-            <time>{item.time}</time>
-            {item.unread && <i aria-label="Unread" />}
-            <ChevronRight size={16} />
-          </button>
-        ))}
+        {loading ? <p className="subject-empty" role="status">Loading notifications...</p>
+          : notifications.length === 0 ? <p className="subject-empty">No saved notifications.</p>
+            : notifications.map((item) => (
+            <button className={`notification-row${item.readAt ? "" : " unread"}`} key={item._id} onClick={() => void openNotification(item)}>
+              <div className="notification-icon">
+                {item.title.toLowerCase().includes("task") ? <Check size={18} /> : item.title.toLowerCase().includes("exam") ? <CalendarDays size={18} /> : <Sparkles size={18} />}
+              </div>
+              <div className="notification-copy"><strong>{item.title}</strong><span>{item.message}</span></div>
+              <time>{new Date(item.createdAt).toLocaleDateString()}</time>
+              {!item.readAt && <i aria-label="Unread" />}
+              <ChevronRight size={16} />
+            </button>
+          ))}
       </section>
     </Shell>
   );
@@ -2272,7 +2487,6 @@ function Login() {
       if (!result.token || !result.user?.id) throw new Error("The server returned an invalid account response.");
       setAccessToken(result.token);
       const session: UserSession = { user: result.user };
-      migrateLegacyUserData(session.user.email, session.user.id);
       localStorage.setItem("studysync-user", JSON.stringify(session));
       navigate("/");
     } catch (error) {

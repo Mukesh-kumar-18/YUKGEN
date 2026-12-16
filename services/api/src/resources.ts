@@ -1,8 +1,18 @@
 import { Router } from "express";
 import { z } from "zod";
-import { countAccounts, updateAccount } from "./accounts.js";
+import { countAccounts, getAccountById, updateAccount } from "./accounts.js";
 import { authenticate, asyncHandler, HttpError, parseObjectId, routeParam } from "./middleware.js";
-import { ExamModel, NotificationModel, QuizAttemptModel, ResourceModel, StudySessionModel, SubjectModel, TaskModel } from "./models.js";
+import {
+  EventModel,
+  ExamModel,
+  GoalModel,
+  NotificationModel,
+  QuizAttemptModel,
+  ResourceModel,
+  StudySessionModel,
+  SubjectModel,
+  TaskModel,
+} from "./models.js";
 import { createOwnedResourceRouter } from "./owned-resource.js";
 
 export const resourcesRouter = Router();
@@ -43,6 +53,22 @@ const resourceInput = z.object({
   url: z.url().max(2048),
   type: z.enum(["link", "video", "book", "other"]).optional(),
 });
+const eventInput = z.object({
+  subjectId: objectId.optional(),
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(5000).optional(),
+  startAt: z.coerce.date(),
+  endAt: z.coerce.date().optional(),
+  type: z.enum(["study", "revision", "deadline", "other"]).optional(),
+});
+const goalInput = z.object({
+  title: z.string().trim().min(1).max(160),
+  targetMinutes: z.number().int().min(1).max(100_000),
+  period: z.enum(["daily", "weekly", "custom"]),
+  startsAt: z.coerce.date(),
+  endsAt: z.coerce.date().optional(),
+  active: z.boolean().optional(),
+});
 
 async function validateSubjectOwnership(input: Record<string, unknown>, userId: string) {
   if (input.subjectId === undefined) return;
@@ -55,6 +81,8 @@ resourcesRouter.use("/subjects", createOwnedResourceRouter(SubjectModel, subject
 resourcesRouter.use("/tasks", createOwnedResourceRouter(TaskModel, taskInput, validateSubjectOwnership));
 resourcesRouter.use("/exams", createOwnedResourceRouter(ExamModel, examInput, validateSubjectOwnership));
 resourcesRouter.use("/resources", createOwnedResourceRouter(ResourceModel, resourceInput, validateSubjectOwnership));
+resourcesRouter.use("/events", createOwnedResourceRouter(EventModel, eventInput, validateSubjectOwnership));
+resourcesRouter.use("/goals", createOwnedResourceRouter(GoalModel, goalInput));
 
 resourcesRouter.get("/notifications", asyncHandler(async (request, response) => {
   const records = await NotificationModel.find({ userId: request.user!.sub }).sort({ createdAt: -1 }).limit(100).lean();
@@ -71,14 +99,69 @@ resourcesRouter.patch("/notifications/:id/read", asyncHandler(async (request, re
   response.json(record);
 }));
 
+resourcesRouter.patch("/notifications/read-all", asyncHandler(async (request, response) => {
+  const result = await NotificationModel.updateMany(
+    { userId: request.user!.sub, readAt: null },
+    { $set: { readAt: new Date() } },
+  );
+  response.json({ updated: result.modifiedCount });
+}));
+
+resourcesRouter.get("/profile", asyncHandler(async (request, response) => {
+  const user = await getAccountById(request.user!.sub);
+  if (!user) throw new HttpError(404, "User not found", "NOT_FOUND");
+  response.json({
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    timezone: user.timezone,
+    dailyStudyGoalHours: user.dailyStudyGoalHours,
+    weekStartsOn: user.weekStartsOn,
+    notificationPreferences: user.notificationPreferences,
+  });
+}));
+
 resourcesRouter.patch("/profile", asyncHandler(async (request, response) => {
   const input = z.object({
     name: z.string().trim().min(1).max(100).optional(),
     timezone: z.string().trim().min(1).max(100).optional(),
+    dailyStudyGoalHours: z.number().int().min(1).max(24).optional(),
+    weekStartsOn: z.enum(["Monday", "Sunday"]).optional(),
+    notificationPreferences: z.object({
+      taskReminders: z.boolean(),
+      studyPlanUpdates: z.boolean(),
+      weeklyProgress: z.boolean(),
+    }).optional(),
   }).refine((value) => Object.keys(value).length > 0, "Provide a profile field to update").parse(request.body);
-  const user = updateAccount(request.user!.sub, input);
+  const user = await updateAccount(request.user!.sub, input);
   if (!user) throw new HttpError(404, "User not found", "NOT_FOUND");
-  response.json({ id: user.id, name: user.name, email: user.email, role: user.role, timezone: user.timezone });
+  if (input.dailyStudyGoalHours !== undefined) {
+    const now = new Date();
+    now.setUTCHours(0, 0, 0, 0);
+    await GoalModel.findOneAndUpdate(
+      { userId: request.user!.sub, period: "daily", active: true },
+      {
+        $set: {
+          title: "Daily study goal",
+          targetMinutes: input.dailyStudyGoalHours * 60,
+          startsAt: now,
+          active: true,
+        },
+      },
+      { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+    );
+  }
+  response.json({
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    timezone: user.timezone,
+    dailyStudyGoalHours: user.dailyStudyGoalHours,
+    weekStartsOn: user.weekStartsOn,
+    notificationPreferences: user.notificationPreferences,
+  });
 }));
 
 resourcesRouter.get("/dashboard/summary", asyncHandler(async (request, response) => {
@@ -265,7 +348,7 @@ resourcesRouter.get("/analytics/productivity", asyncHandler(async (request, resp
 resourcesRouter.get("/admin/summary", asyncHandler(async (request, response) => {
   if (request.user!.role !== "admin") throw new HttpError(403, "Administrator access is required", "FORBIDDEN");
   const [users, tasks, notes] = await Promise.all([
-    Promise.resolve(countAccounts()),
+    countAccounts(),
     TaskModel.countDocuments(),
     (await import("./models.js")).NoteModel.countDocuments(),
   ]);

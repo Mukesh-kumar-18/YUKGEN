@@ -1,4 +1,4 @@
-const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:4000/api/v1";
+export const apiBaseUrl = (import.meta.env.VITE_API_URL || "http://localhost:4000/api/v1").replace(/\/+$/, "");
 const sessionStorageKey = "studysync-user";
 const sessionExpiredEvent = "studysync:session-expired";
 
@@ -52,7 +52,7 @@ export async function refreshAuthSession(): Promise<RefreshResponse> {
   refreshRequest = (async () => {
     let response: Response;
     try {
-      response = await fetch(`${apiUrl}/auth/refresh`, {
+      response = await fetch(`${apiBaseUrl}/auth/refresh`, {
         method: "POST",
         credentials: "include",
         headers: { Accept: "application/json" },
@@ -100,7 +100,7 @@ export async function ensureAccessToken() {
 export async function revokeAuthSession() {
   let response: Response;
   try {
-    response = await fetch(`${apiUrl}/auth/logout`, {
+    response = await fetch(`${apiBaseUrl}/auth/logout`, {
       method: "POST",
       credentials: "include",
       headers: { Accept: "application/json" },
@@ -150,7 +150,7 @@ async function authenticatedFetch(path: string, init: RequestInit) {
       headers.set("Content-Type", "application/json");
     }
     try {
-      return await fetch(`${apiUrl}${path}`, { ...init, headers, credentials: "include" });
+      return await fetch(`${apiBaseUrl}${path}`, { ...init, headers, credentials: "include" });
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
         throw new ApiError("The request timed out. Please try again.", 0, "REQUEST_TIMEOUT");

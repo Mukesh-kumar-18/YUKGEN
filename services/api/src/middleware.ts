@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import type { JwtPayload } from "jsonwebtoken";
 import jwt from "jsonwebtoken";
 import { Types } from "mongoose";
 import { isAuthSessionActive } from "./accounts.js";
@@ -18,29 +19,30 @@ export function asyncHandler(
   };
 }
 
-export function authenticate(request: Request, _response: Response, next: NextFunction) {
+export const authenticate = asyncHandler(async (request: Request, _response: Response, next: NextFunction) => {
   const token = request.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
-  if (!token) return next(new HttpError(401, "Authentication is required", "UNAUTHENTICATED"));
+  if (!token) throw new HttpError(401, "Authentication is required", "UNAUTHENTICATED");
 
+  let payload: string | JwtPayload;
   try {
-    const payload = jwt.verify(token, config.JWT_SECRET);
-    if (
-      typeof payload === "string"
-      || typeof payload.sub !== "string"
-      || typeof payload.sid !== "string"
-      || !["student", "admin"].includes(String(payload.role))
-    ) {
-      throw new HttpError(401, "Invalid access token", "INVALID_TOKEN");
-    }
-    if (!isAuthSessionActive(payload.sid, payload.sub)) {
-      throw new HttpError(401, "This session has been revoked.", "SESSION_REVOKED");
-    }
-    request.user = payload as Express.Request["user"];
-    next();
+    payload = jwt.verify(token, config.JWT_SECRET);
   } catch (error) {
-    next(error instanceof HttpError ? error : new HttpError(401, "Invalid or expired access token", "INVALID_TOKEN"));
+    throw new HttpError(401, "Invalid or expired access token", "INVALID_TOKEN");
   }
-}
+  if (
+    typeof payload === "string"
+    || typeof payload.sub !== "string"
+    || typeof payload.sid !== "string"
+    || (payload.role !== "student" && payload.role !== "admin")
+  ) {
+    throw new HttpError(401, "Invalid access token", "INVALID_TOKEN");
+  }
+  if (!(await isAuthSessionActive(payload.sid, payload.sub, payload.role))) {
+    throw new HttpError(401, "This session is no longer active.", "SESSION_REVOKED");
+  }
+  request.user = payload as Express.Request["user"];
+  next();
+});
 
 export function requireAdmin(request: Request, _response: Response, next: NextFunction) {
   if (request.user?.role !== "admin") return next(new HttpError(403, "Administrator access is required", "FORBIDDEN"));

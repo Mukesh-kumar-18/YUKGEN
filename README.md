@@ -1,49 +1,58 @@
-# StudySync AI
+# YUKGEN / StudySync AI
 
-StudySync AI is a student productivity platform with a React web client, Express/MongoDB API, and a separate FastAPI AI service.
+YUKGEN is a student productivity platform with a React/TypeScript web client and an Express/Mongoose API. SQLite is retained only as the source for the one-time migration of existing authentication accounts; deployed runtime accounts, refresh sessions, and academic records use MongoDB.
 
-## Prerequisites
+## Requirements
 
 - Node.js 22 or newer and npm
-- Python 3.11 or newer
-- MongoDB
+- MongoDB locally for development, or MongoDB Atlas for deployment
 
-## Local setup
+## Local development
 
-1. Copy `.env.example` to `.env` and set a private `JWT_SECRET` and `AI_SERVICE_TOKEN`.
-2. Install JavaScript dependencies with `npm install`.
-3. Create and activate a Python virtual environment, then install `services/ai/requirements.txt`.
-4. Start MongoDB.
-5. Start the API and web client with `npm run dev`.
-6. In another terminal, start the AI service with `npm run dev:ai`.
+1. Copy `.env.example` to `.env`. Set a private `JWT_SECRET` (at least 32 characters) and keep `JWT_EXPIRES_IN=15m`.
+2. Install dependencies from the repository root with `npm install`.
+3. Start MongoDB with the `studysync` database available.
+4. Run `npm run dev` from the repository root. The API listens on port 4000 and Vite on port 5173.
+5. Open `http://localhost:5173`.
 
-The API listens on port 4000, the web client on port 5173, and the AI service on port 8000 by default. AI generation requires an OpenAI-compatible provider configured with `LLM_API_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL`. Without those settings AI requests fail explicitly with a service-unavailable response.
+The web client uses `VITE_API_URL`. The API uses `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `WEB_ORIGIN`, and `NODE_ENV`. Never put backend secrets in a `VITE_*` variable.
 
-## Create an account
+Optional AI generation uses an OpenAI-compatible provider configured on the API with `LLM_API_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL`. Leave all three unset to disable AI generation. No provider key is needed for authentication or database operations.
 
-Start MongoDB, the API, and the web client, then open `http://localhost:5173/login` and choose **Create an account**. Sign-up requires a name, email, and password with at least 10 characters. Authentication accounts and password hashes are stored in SQLite at `services/api/data/yukgen-auth.sqlite`; legacy MongoDB accounts are migrated on API startup. The account ID is visible under Profile. Other API data remains in MongoDB, while tasks, notes, and calendar events are stored in this browser and separated by account.
+## Existing SQLite account migration
 
-## Demo seed content
+The original SQLite database is read-only input for an explicit migration. Normal API requests do not read SQLite or migrate data.
 
-The web app uses a filtered snapshot of the synthetic `USR001` records from the Yuktix demo seed dataset in `apps/web/src/data/yuktix-seed-user-usr001.json`. This replaces the old built-in sample tasks, notes, calendar events, subjects, notifications, study plan, and analytics data. Known old sample records are replaced while custom account records are preserved. The dataset does not include passwords or actual PDF files, so it does not create login accounts and its note cards are summary-only.
-
-## Initial implementation
-
-Implemented flows include registration/login, protected student and admin navigation, subjects, tasks, exams, resources, notifications, profile, analytics, AI study-plan and quiz generation, AI assistant messaging, and PDF note summarization. Uploaded PDFs are stored on local disk for development; production deployment should configure private object storage and a durable job queue.
-
-See [the architecture diagram](.github/modernize/assessment/engines/facts/architecture-diagram.md) and [the implementation plan](docs/architecture/implementation-plan.md).
-
-## Gemini API key
-
-Place the Gemini key only in the root `.env` file:
-
-```env
-GEMINI_API_KEY=your-real-gemini-api-key
-GEMINI_MODEL=gemini-3.5-flash-lite
-```
-
-The key is loaded by the Express API and must not be added to `VITE_*` variables or browser source files. Restart the API after changing it:
+From the repository root, first run a non-writing eligibility check:
 
 ```powershell
-npm run dev
+npm run migrate:accounts --workspace=@studysync/api
 ```
+
+Review the conflict counts and confirm that `MONGODB_URI` points to the intended database before applying:
+
+```powershell
+npm run migrate:accounts --workspace=@studysync/api -- --apply
+```
+
+The script preserves account IDs and existing password hashes, verifies migrated account/session records, is safe to rerun, and does not modify the SQLite source. Do not apply it to production until the Atlas URI and backup are confirmed.
+
+## Vercel API deployment
+
+Create a Vercel project for this existing repository with root directory `services/api`. The serverless entry point is `src/server.ts`; local development uses the separate `src/local.ts` listener. The API build command is `npm run build`.
+
+Configure these server environment variables in Vercel:
+
+- `NODE_ENV=production`
+- `MONGODB_URI` — MongoDB Atlas connection URI for `studysync`
+- `JWT_SECRET` — unique random secret of at least 32 characters
+- `JWT_EXPIRES_IN=15m`
+- `WEB_ORIGIN` — exact HTTPS origin of the deployed web client, without a path
+
+Set `VITE_API_URL` in the web project's build environment to the deployed API base URL ending in `/api/v1`. Configure Atlas network access for the deployment. The API uses credentialed CORS for the configured exact web origin and secure HttpOnly refresh cookies in production.
+
+New PDF uploads are stored in MongoDB and limited to 4 MiB to fit within the serverless request limit. No Vercel deployment or Atlas connection is claimed until tested against the user's deployment environment.
+
+## Current integration status
+
+Authenticated MongoDB flows cover accounts/sessions, subjects, tasks, exams, notes, calendar events, notifications, profile preferences, study plans, study sessions, dashboard, and analytics. Some API resources (including learning resources, quizzes/attempts, and chat-history) do not yet have complete frontend workflows. Browser-local preferences and legacy local/demo records have not been migrated; see [the database integration audit](docs/database-integration-audit.md) for module-by-module status and verification limits.

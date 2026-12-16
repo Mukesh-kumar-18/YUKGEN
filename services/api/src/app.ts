@@ -1,7 +1,7 @@
 import cors from "cors";
 import express from "express";
 import multer from "multer";
-import { default as helmet } from "helmet";
+import helmet from "helmet";
 import { randomUUID } from "node:crypto";
 import { access, unlink } from "node:fs/promises";
 import { basename, isAbsolute, resolve } from "node:path";

@@ -668,7 +668,59 @@ button { cursor: pointer; }
 .subject-task-row.done .task-copy strong { text-decoration: line-through; color: var(--text-muted); }
 .subject-empty { margin: 12px 0 4px; color: var(--text-muted); font-size: 12.5px; }
 .subject-note-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.subject-note-item { display: block; width: 100%; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; min-width: 0; border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow: hidden; background: var(--bg-surface); transition: border-color .15s ease, box-shadow .15s ease; }
+.subject-note-card { position: relative; min-width: 0; }
+.subject-note-item { display: block; width: 100%; height: 100%; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; min-width: 0; border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow: hidden; background: var(--bg-surface); transition: border-color .15s ease, box-shadow .15s ease; }
+.subject-note-menu-wrap { position: absolute; top: 8px; right: 8px; z-index: 4; }
+.subject-note-menu-button {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  box-shadow: var(--shadow-sm);
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+.subject-note-menu-button:hover { background: var(--bg-subtle); color: var(--text-primary); border-color: var(--accent-primary); }
+.subject-note-menu {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  min-width: 132px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg);
+  padding: 4px;
+  z-index: 10;
+}
+.subject-note-delete-action {
+  width: 100%;
+  height: 36px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--error);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.subject-note-delete-action:hover { background: var(--error-soft); }
+.subject-material-success {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--success-soft);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  color: var(--success);
+  font-size: 12.5px;
+  font-weight: 600;
+}
 .subject-note-backdrop { z-index: 60; }
 .subject-note-item .pdf-thumbnail-frame, .subject-note-item .note-preview { height: 130px; }
 .subject-note-item > div:last-child { padding: 12px; }

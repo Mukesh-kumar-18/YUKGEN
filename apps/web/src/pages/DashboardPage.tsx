@@ -137,12 +137,12 @@ export default function DashboardPage() {
               <div className="chart-wrap">
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={dashboardChartData} margin={{ left: -22, right: 4, top: 10 }}>
-                    <defs><linearGradient id="activity" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#7068dc" stopOpacity={0.26}/><stop offset="100%" stopColor="#7068dc" stopOpacity={0}/></linearGradient></defs>
-                    <CartesianGrid stroke="#eef0f5" vertical={false} />
-                    <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: "#9297a7", fontSize: 12 }} />
-                    <YAxis axisLine={false} tickLine={false} tick={{ fill: "#9297a7", fontSize: 12 }} />
+                    <defs><linearGradient id="activity" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#6366F1" stopOpacity={0.28}/><stop offset="100%" stopColor="#A78BFA" stopOpacity={0}/></linearGradient></defs>
+                    <CartesianGrid stroke="var(--border-subtle)" vertical={false} />
+                    <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: "#64748B", fontSize: 12 }} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fill: "#64748B", fontSize: 12 }} />
                     <Tooltip />
-                    <Area type="monotone" dataKey="hours" stroke="#7068dc" strokeWidth={2.5} fill="url(#activity)" />
+                    <Area type="monotone" dataKey="hours" stroke="#6366F1" strokeWidth={2.5} fill="url(#activity)" />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>

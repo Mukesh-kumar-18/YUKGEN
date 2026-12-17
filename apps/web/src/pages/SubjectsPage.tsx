@@ -1,12 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Check, ChevronRight, Plus, X } from "lucide-react";
-import { ApiError, apiRequest, cachedApiGet, getCachedQuery, invalidateCachedQuery } from "../api";
-import { CardSkeletonGrid, Shell } from "../components/Layout";
+import { BookOpen, Check, ChevronRight, MoreVertical, Plus, Trash2, X } from "lucide-react";
 import {
+  ApiError,
+  apiRequest,
+  cachedApiGet,
+  evictCachedPdfBlob,
+  fetchCachedPdfBlob,
+  getCachedQuery,
+  invalidateCachedQuery,
+} from "../api";
+import { CardSkeletonGrid, PdfThumbnail, Shell } from "../components/Layout";
+import {
+  formatStudyGuide,
+  generateText,
   getSubjectRequestError,
   readSession,
+  requestNoteStudyGuide,
+  studyGuidePrompt,
+  toNoteRecord,
   toSubjectCard,
   toTaskRecord,
+  type NoteDocument,
+  type NoteRecord,
   type SubjectCard,
   type SubjectDocument,
   type Task,
@@ -15,6 +30,7 @@ import {
 
 export default function SubjectsPage() {
   const cachedSubjects = getCachedQuery<{ data: SubjectDocument[] }>("/subjects?limit=100");
+  const cachedNotes = getCachedQuery<{ data: NoteDocument[] }>("/notes?limit=100");
   const cachedTasks = getCachedQuery<{ data: TaskDocument[] }>("/tasks?limit=100");
   const initialSubjects = useMemo(() => cachedSubjects?.data.map(toSubjectCard) ?? [], [cachedSubjects]);
 
@@ -22,7 +38,17 @@ export default function SubjectsPage() {
   const [subjectsLoading, setSubjectsLoading] = useState(!cachedSubjects);
   const [subjectsError, setSubjectsError] = useState("");
   const [tasks, setTasks] = useState<Task[]>(() => cachedTasks?.data.map((task) => toTaskRecord(task, initialSubjects)) ?? []);
+  const [notes, setNotes] = useState<NoteRecord[]>(() => cachedNotes?.data.map((note) => toNoteRecord(note, initialSubjects)) ?? []);
   const [selectedSubject, setSelectedSubject] = useState<string | null>(null);
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const [selectedPdfUrl, setSelectedPdfUrl] = useState<string | null>(null);
+  const [rewritingNote, setRewritingNote] = useState(false);
+  const [rewriteError, setRewriteError] = useState("");
+  const [openMenuNoteId, setOpenMenuNoteId] = useState<string | null>(null);
+  const [deleteTargetNote, setDeleteTargetNote] = useState<NoteRecord | null>(null);
+  const [deletingNote, setDeletingNote] = useState(false);
+  const [deleteNoteError, setDeleteNoteError] = useState("");
+  const [materialNotice, setMaterialNotice] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState("");
   const [term, setTerm] = useState("");
@@ -35,6 +61,11 @@ export default function SubjectsPage() {
     () => tasks.filter((task) => task.subject.toLowerCase() === selectedSubject?.toLowerCase()),
     [tasks, selectedSubject],
   );
+  const subjectNotes = useMemo(
+    () => notes.filter((note) => note.subject.toLowerCase() === selectedSubject?.toLowerCase()),
+    [notes, selectedSubject],
+  );
+  const selectedNote = useMemo(() => notes.find((note) => note.id === selectedNoteId) ?? null, [notes, selectedNoteId]);
 
   useEffect(() => {
     let active = true;
@@ -49,15 +80,17 @@ export default function SubjectsPage() {
     if (!cachedSubjects) setSubjectsLoading(true);
     void Promise.all([
       cachedApiGet<{ data: SubjectDocument[] }>("/subjects?limit=100"),
+      cachedApiGet<{ data: NoteDocument[] }>("/notes?limit=100"),
       cachedApiGet<{ data: TaskDocument[] }>("/tasks?limit=100"),
     ])
-      .then(([result, taskResult]) => {
-        if (!Array.isArray(result.data) || !Array.isArray(taskResult.data)) {
-          throw new Error("The server returned invalid subject or task data.");
+      .then(([result, noteResult, taskResult]) => {
+        if (!Array.isArray(result.data) || !Array.isArray(noteResult.data) || !Array.isArray(taskResult.data)) {
+          throw new Error("The server returned invalid subject, note, or task data.");
         }
         if (active) {
           const loadedSubjects = result.data.map(toSubjectCard);
           setSubjects(loadedSubjects);
+          setNotes(noteResult.data.map((note) => toNoteRecord(note, loadedSubjects)));
           setTasks(taskResult.data.map((task) => toTaskRecord(task, loadedSubjects)));
         }
       })
@@ -72,6 +105,40 @@ export default function SubjectsPage() {
       active = false;
     };
   }, [sessionUserId]);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    setSelectedPdfUrl(null);
+    if (selectedNote?.pdfId) {
+      void fetchCachedPdfBlob(selectedNote.pdfId).then((file) => {
+        if (file && active) {
+          objectUrl = URL.createObjectURL(file);
+          setSelectedPdfUrl(objectUrl);
+        }
+      }).catch((error: unknown) => console.error("Could not load subject note PDF", error));
+    }
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [selectedNote?.pdfId]);
+
+  useEffect(() => {
+    if (!openMenuNoteId) return;
+    function closeMenus() {
+      setOpenMenuNoteId(null);
+    }
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpenMenuNoteId(null);
+    }
+    document.addEventListener("mousedown", closeMenus);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", closeMenus);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [openMenuNoteId]);
 
   async function addSubject(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -130,6 +197,58 @@ export default function SubjectsPage() {
     }
   }
 
+  async function rewriteSelectedNote() {
+    if (!selectedNote) return;
+    setRewritingNote(true);
+    setRewriteError("");
+    try {
+      if (selectedNote.pdfId) {
+        const result = await requestNoteStudyGuide(selectedNote.id, Boolean(selectedNote.summary));
+        invalidateCachedQuery("/notes");
+        const updatedNote = toNoteRecord(result.note, subjects);
+        setNotes((current) => current.map((note) => note.id === selectedNote.id ? updatedNote : note));
+        return;
+      }
+      const summary = await generateText(
+        studyGuidePrompt(selectedNote),
+        "Write like a helpful teacher, not a chatbot. Keep it concise, clear, and natural.",
+      );
+      await apiRequest<NoteDocument>(`/notes/${selectedNote.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ summary, processingStatus: "ready" }),
+      });
+      invalidateCachedQuery("/notes");
+      const updatedNote = { ...selectedNote, summary, updatedAt: `Updated ${new Date().toLocaleDateString()}` };
+      setNotes((current) => current.map((note) => note.id === selectedNote.id ? updatedNote : note));
+    } catch (error) {
+      setRewriteError(error instanceof Error ? error.message : "Could not rewrite this note.");
+    } finally {
+      setRewritingNote(false);
+    }
+  }
+
+  async function confirmDeleteStudyMaterial() {
+    if (!deleteTargetNote || deletingNote) return;
+    setDeletingNote(true);
+    setDeleteNoteError("");
+    const target = deleteTargetNote;
+    try {
+      await apiRequest<void>(`/notes/${target.id}`, { method: "DELETE" });
+      evictCachedPdfBlob(target.id);
+      invalidateCachedQuery("/notes");
+      setNotes((current) => current.filter((item) => item.id !== target.id));
+      if (selectedNoteId === target.id) setSelectedNoteId(null);
+      setDeleteTargetNote(null);
+      setMaterialNotice({ type: "success", message: `"${target.title}" was deleted.` });
+    } catch (error) {
+      const message = getSubjectRequestError(error, "Could not delete this study material.");
+      setDeleteNoteError(message);
+      setMaterialNotice({ type: "error", message });
+    } finally {
+      setDeletingNote(false);
+    }
+  }
+
   return (
     <Shell title="Subjects">
       <section className="feature-heading"><div><p className="eyebrow">MY COURSES</p><h2>Subjects</h2><p className="muted">Organize courses, resources, and learning progress.</p></div><button className="primary-button" onClick={() => { setSubjectSaveError(""); setShowAdd(true); }}><Plus size={16} /> Add subject</button></section>
@@ -138,7 +257,7 @@ export default function SubjectsPage() {
           {subjectsError ? <p className="subject-form-error" role="alert">{subjectsError}</p>
             : subjects.length === 0 ? <p className="subject-empty">No subjects saved yet. Add one to get started.</p>
               : subjects.map((subject) => (
-          <button type="button" className="panel subject-card subject-card-button" key={subject.id} onClick={() => setSelectedSubject(subject.name)} aria-label={`Open ${subject.name} tasks`}>
+          <button type="button" className="panel subject-card subject-card-button" key={subject.id} onClick={() => { setSelectedSubject(subject.name); setMaterialNotice(null); setOpenMenuNoteId(null); }} aria-label={`Open ${subject.name} tasks and notes`}>
             <div className="subject-banner" style={{ background: `${subject.color}18` }}><div style={{ background: subject.color }}><BookOpen size={21} /></div><ChevronRight size={17} /></div>
             <div className="subject-body"><h3>{subject.name}</h3><p>{subject.topic}</p><div className="subject-progress"><div><span style={{ width: subject.progress, background: subject.color }} /></div><strong>{subject.progress}</strong></div><small>{subject.resources}</small></div>
           </button>
@@ -160,7 +279,91 @@ export default function SubjectsPage() {
                 </div>
               )) : <p className="subject-empty">No tasks for this subject yet.</p>}
             </section>
+            <section className="subject-detail-section">
+              <div className="panel-heading"><div><p className="section-kicker">NOTES & PDFs</p><h3>Study materials</h3></div><span className="subject-count">{subjectNotes.length}</span></div>
+              {materialNotice && (
+                <p
+                  className={materialNotice.type === "error" ? "subject-form-error" : "subject-material-success"}
+                  role={materialNotice.type === "error" ? "alert" : "status"}
+                >
+                  {materialNotice.message}
+                </p>
+              )}
+              {subjectNotes.length ? (
+                <div className="subject-note-list">
+                  {subjectNotes.map((note) => (
+                    <div className="subject-note-card" key={note.id}>
+                      <button type="button" className="subject-note-item" onClick={() => setSelectedNoteId(note.id)} aria-label={`Open note ${note.title}`}>
+                        {note.pdfId ? <PdfThumbnail pdfId={note.pdfId} /> : <div className="subject-text-note"><BookOpen size={20} /><span>{note.content}</span></div>}
+                        <div><strong>{note.title}</strong><span>{note.fileName ? "Summary only · PDF not included" : note.pdfId ? "PDF document" : "Text note"} · {note.updatedAt}</span></div>
+                      </button>
+                      <div className="subject-note-menu-wrap" onMouseDown={(event) => event.stopPropagation()}>
+                        <button
+                          type="button"
+                          className="subject-note-menu-button"
+                          aria-label={`Actions for ${note.title}`}
+                          aria-expanded={openMenuNoteId === note.id}
+                          aria-haspopup="menu"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setOpenMenuNoteId((current) => current === note.id ? null : note.id);
+                          }}
+                        >
+                          <MoreVertical size={16} />
+                        </button>
+                        {openMenuNoteId === note.id && (
+                          <div className="subject-note-menu" role="menu">
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="subject-note-delete-action"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setOpenMenuNoteId(null);
+                                setDeleteNoteError("");
+                                setDeleteTargetNote(note);
+                              }}
+                            >
+                              <Trash2 size={14} /> Delete
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : <p className="subject-empty">No notes or PDFs for this subject yet.</p>}
+            </section>
           </article>
+        </div>
+      )}
+      {selectedNote && (
+        <div className="modal-backdrop subject-note-backdrop" onMouseDown={() => setSelectedNoteId(null)}>
+          <article className="note-detail-modal" role="dialog" aria-modal="true" aria-labelledby="subject-note-title" onMouseDown={(event) => event.stopPropagation()}>
+            <button className="modal-close" onClick={() => setSelectedNoteId(null)} aria-label="Close note"><X size={18} /></button>
+            <div className="note-detail-heading"><span>{selectedNote.subject}</span><h2 id="subject-note-title">{selectedNote.title}</h2><p>{selectedNote.updatedAt}</p></div>
+            {selectedPdfUrl && <iframe className="pdf-preview" title={`${selectedNote.title} PDF, first page`} src={`${selectedPdfUrl}#page=1&toolbar=0&navpanes=0`} />}
+            <section className="note-original"><h3>Note content</h3><p>{selectedNote.pdfId ? "Uploaded PDF. Preview shows page 1 above." : selectedNote.content}</p></section>
+            <section className="note-summary-content"><div className="panel-heading"><h3>Plain-language study guide</h3><button className="secondary-button" onClick={() => void rewriteSelectedNote()} disabled={rewritingNote}>{rewritingNote ? "Generating..." : selectedNote.summary ? "Regenerate" : "Generate Study Guide"}</button></div>{rewriteError && <p className="note-error">{rewriteError}</p>}<p>{selectedNote.summary ? formatStudyGuide(selectedNote.summary) : "No study guide has been created for this note yet."}</p></section>
+          </article>
+        </div>
+      )}
+      {deleteTargetNote && (
+        <div className="modal-backdrop note-delete-backdrop" onMouseDown={() => { if (!deletingNote) setDeleteTargetNote(null); }}>
+          <div className="modal note-delete-modal" role="dialog" aria-modal="true" aria-labelledby="delete-study-material-title" onMouseDown={(event) => event.stopPropagation()}>
+            <button className="modal-close" onClick={() => setDeleteTargetNote(null)} aria-label="Cancel delete" disabled={deletingNote}><X size={18} /></button>
+            <div className="delete-note-icon"><Trash2 size={20} /></div>
+            <h3 id="delete-study-material-title">Delete study material?</h3>
+            <p><strong>{deleteTargetNote.title}</strong></p>
+            <p>Are you sure you want to delete this study material? This action cannot be undone.</p>
+            {deleteNoteError && <p className="note-error" role="alert">{deleteNoteError}</p>}
+            <div className="note-delete-actions">
+              <button type="button" className="secondary-button" onClick={() => setDeleteTargetNote(null)} disabled={deletingNote}>Cancel</button>
+              <button type="button" className="danger-button" onClick={() => void confirmDeleteStudyMaterial()} disabled={deletingNote}>
+                {deletingNote ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
       {showAdd && (

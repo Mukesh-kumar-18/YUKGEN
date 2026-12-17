@@ -30,6 +30,7 @@ const authSessionSchema = new Schema(
   { timestamps: true, collection: "authsessions" },
 );
 authSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+authSessionSchema.index({ sessionId: 1, userId: 1, revokedAt: 1, expiresAt: 1 });
 
 const ownedSchema = {
   userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
@@ -76,6 +77,7 @@ const resourceSchema = new Schema(
   { ...ownedSchema, subjectId: { type: Schema.Types.ObjectId, ref: "Subject" }, title: { type: String, required: true, trim: true, maxlength: 200 }, url: { type: String, required: true, maxlength: 2048 }, type: { type: String, enum: ["link", "video", "book", "other"], default: "link" } },
   { timestamps: true },
 );
+resourceSchema.index({ userId: 1, createdAt: -1 });
 
 const notificationSchema = new Schema(
   { ...ownedSchema, title: { type: String, required: true, maxlength: 160 }, message: { type: String, required: true, maxlength: 2000 }, readAt: { type: Date }, scheduledAt: { type: Date } },
@@ -111,11 +113,14 @@ const noteSchema = new Schema(
     },
   },
 );
+noteSchema.index({ userId: 1, createdAt: -1 });
+noteSchema.index({ userId: 1, subjectId: 1, createdAt: -1 });
 
 const quizSchema = new Schema(
   { ...ownedSchema, subjectId: { type: Schema.Types.ObjectId, ref: "Subject" }, noteId: { type: Schema.Types.ObjectId, ref: "Note" }, title: { type: String, required: true }, questions: { type: [Schema.Types.Mixed], default: [] }, source: { type: String, enum: ["ai", "manual"], default: "ai" } },
   { timestamps: true },
 );
+quizSchema.index({ userId: 1, createdAt: -1 });
 
 const studyPlanSchema = new Schema(
   {
@@ -129,6 +134,7 @@ const studyPlanSchema = new Schema(
   },
   { timestamps: true },
 );
+studyPlanSchema.index({ userId: 1, startDate: -1 });
 
 const studySessionSchema = new Schema(
   {
@@ -144,6 +150,7 @@ const studySessionSchema = new Schema(
   },
   { timestamps: true },
 );
+studySessionSchema.index({ userId: 1, status: 1, startAt: 1 });
 
 const quizAttemptSchema = new Schema(
   {
@@ -204,6 +211,7 @@ const chatHistorySchema = new Schema(
   },
   { timestamps: true, collection: "chathistory" },
 );
+chatHistorySchema.index({ userId: 1, updatedAt: -1 });
 
 export type User = InferSchemaType<typeof userSchema>;
 export const UserModel = mongoose.models.User ?? mongoose.model("User", userSchema);

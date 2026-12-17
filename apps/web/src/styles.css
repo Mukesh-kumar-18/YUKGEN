@@ -530,3 +530,14 @@ button { cursor: pointer; }
 .study-guide-actions { display:flex;flex-wrap:wrap;gap:8px;align-items:center }
 .study-guide-progress { margin:8px 0 12px;padding:10px 12px;border-radius:8px;background:#f3f2ff;color:#4f49b5;font-size:13px;font-weight:600 }
 :root[data-theme="dark"] .study-guide-progress { background:#2b2940;color:#c1bcff }
+.pdf-thumbnail-wrap { width:100% }
+.load-more-row { display:flex;justify-content:center;margin-top:18px }
+.skeleton-stack { display:flex;flex-direction:column;gap:18px }
+.skeleton-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px }
+.skeleton-bar,.skeleton-card,.skeleton-panel { border-radius:14px;background:linear-gradient(90deg,#eceef3 25%,#f5f6fa 50%,#eceef3 75%);background-size:200% 100%;animation:yukgen-shimmer 1.4s ease-in-out infinite }
+.skeleton-heading { height:42px;width:240px }
+.skeleton-card { height:128px }
+.skeleton-panel { height:260px }
+:root[data-theme="dark"] .skeleton-bar,:root[data-theme="dark"] .skeleton-card,:root[data-theme="dark"] .skeleton-panel { background:linear-gradient(90deg,#252933 25%,#2d323e 50%,#252933 75%);background-size:200% 100% }
+@keyframes yukgen-shimmer { 0% { background-position:200% 0 } 100% { background-position:-200% 0 } }
+@media (max-width:760px) { .skeleton-grid { grid-template-columns:1fr } }

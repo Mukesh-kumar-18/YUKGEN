@@ -18,6 +18,10 @@ import { config } from "./config.js";
 import { asyncHandler, authenticate, HttpError } from "./middleware.js";
 
 export const authRouter = Router();
+authRouter.use((_request, response, next) => {
+  response.setHeader("Cache-Control", "no-store");
+  next();
+});
 
 const isProduction = config.NODE_ENV === "production" || process.env.VERCEL === "1";
 const REFRESH_COOKIE = "studysync_refresh";

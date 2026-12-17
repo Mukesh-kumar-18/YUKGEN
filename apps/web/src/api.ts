@@ -32,6 +32,59 @@ export class ApiError extends Error {
 
 let accessToken: string | null = null;
 let refreshRequest: Promise<RefreshResponse> | null = null;
+const queryCache = new Map<string, { data: unknown; updatedAt: number }>();
+const inFlightQueries = new Map<string, Promise<unknown>>();
+const pdfBlobCache = new Map<string, Promise<Blob>>();
+
+export function getCachedQuery<T>(key: string): T | undefined {
+  return queryCache.get(key)?.data as T | undefined;
+}
+
+export function setCachedQuery<T>(key: string, data: T): void {
+  queryCache.set(key, { data, updatedAt: Date.now() });
+}
+
+export function invalidateCachedQuery(prefix: string): void {
+  for (const key of queryCache.keys()) {
+    if (key.startsWith(prefix)) queryCache.delete(key);
+  }
+}
+
+export function clearAppCaches(): void {
+  queryCache.clear();
+  inFlightQueries.clear();
+  pdfBlobCache.clear();
+}
+
+export function evictCachedPdfBlob(noteId: string): void {
+  pdfBlobCache.delete(noteId);
+}
+
+export async function cachedApiGet<T>(path: string): Promise<T> {
+  const existing = inFlightQueries.get(path);
+  if (existing) return existing as Promise<T>;
+  const promise = apiRequest<T>(path)
+    .then((data) => {
+      setCachedQuery(path, data);
+      return data;
+    })
+    .finally(() => {
+      inFlightQueries.delete(path);
+    });
+  inFlightQueries.set(path, promise);
+  return promise;
+}
+
+export function fetchCachedPdfBlob(noteId: string): Promise<Blob> {
+  const existing = pdfBlobCache.get(noteId);
+  if (existing) return existing;
+  const promise = apiRequestBlob(`/notes/${noteId}/file`).catch((error: unknown) => {
+    pdfBlobCache.delete(noteId);
+    throw error;
+  });
+  pdfBlobCache.set(noteId, promise);
+  return promise;
+}
 
 function storeUser(user: AuthUser) {
   localStorage.setItem(sessionStorageKey, JSON.stringify({ user }));
@@ -39,6 +92,7 @@ function storeUser(user: AuthUser) {
 
 function expireLocalSession() {
   accessToken = null;
+  clearAppCaches();
   localStorage.removeItem(sessionStorageKey);
   window.dispatchEvent(new Event(sessionExpiredEvent));
 }
@@ -95,6 +149,10 @@ export async function refreshAuthSession(): Promise<RefreshResponse> {
 export async function ensureAccessToken() {
   if (accessToken) return accessToken;
   return (await refreshAuthSession()).token;
+}
+
+export function hasInMemoryAccessToken() {
+  return Boolean(accessToken);
 }
 
 export async function revokeAuthSession() {

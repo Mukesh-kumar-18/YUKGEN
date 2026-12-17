@@ -469,8 +469,29 @@ learningRouter.post("/assistant/messages", asyncHandler(async (request, response
 }));
 
 learningRouter.get("/notes", asyncHandler(async (request, response) => {
-  const notes = await NoteModel.find({ userId: request.user!.sub }).sort({ createdAt: -1 }).limit(100).lean();
-  response.json({ data: notes });
+  const page = Math.max(1, Number(request.query.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(request.query.limit) || 50));
+  const notes = await NoteModel.find({ userId: request.user!.sub })
+    .select("-fileData")
+    .sort({ createdAt: -1 })
+    .skip((page - 1) * limit)
+    .limit(limit)
+    .lean();
+  const compactNotes = notes.map((note) => (
+    note.mimeType === "application/pdf" && typeof note.content === "string" && note.content.length > 1500
+      ? { ...note, content: note.content.slice(0, 1500) }
+      : note
+  ));
+  response.json({ data: compactNotes, page, limit });
+}));
+
+learningRouter.get("/notes/:id", asyncHandler(async (request, response) => {
+  const note = await NoteModel.findOne({
+    _id: parseObjectId(routeParam(request.params.id)),
+    userId: request.user!.sub,
+  }).select("-fileData").lean();
+  if (!note) throw new HttpError(404, "Note not found", "NOT_FOUND");
+  response.json(note);
 }));
 
 const noteTextInput = z.object({
@@ -584,8 +605,10 @@ learningRouter.get("/notes/:id/file", asyncHandler(async (request, response) => 
   }).select("+fileData");
   if (!note) throw new HttpError(404, "Note not found", "NOT_FOUND");
   if (note.mimeType !== "application/pdf") throw new HttpError(404, "This note has no attached file.", "FILE_NOT_FOUND");
-  if (note.fileData?.length) {
-    response.type("application/pdf").send(note.fileData);
+  response.setHeader("Cache-Control", "private, max-age=3600");
+  const storedBuffer = normalizeStoredBuffer(note.fileData);
+  if (storedBuffer) {
+    response.type("application/pdf").send(storedBuffer);
     return;
   }
   const filePath = await findStoredNotePath(note.storedName);

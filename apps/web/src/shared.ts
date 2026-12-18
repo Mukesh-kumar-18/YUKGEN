@@ -20,6 +20,7 @@ export type NoteRecord = {
   id: string;
   title: string;
   subject: string;
+  subjectId?: string;
   content: string;
   summary: string;
   updatedAt: string;
@@ -270,6 +271,7 @@ export function toNoteRecord(record: NoteDocument, subjects: SubjectCard[]): Not
     id: record._id,
     title: record.title,
     subject: subjects.find((subject) => subject.id === record.subjectId)?.name ?? "General",
+    ...(record.subjectId ? { subjectId: record.subjectId } : {}),
     content: record.content ?? "",
     summary: record.summary ?? "",
     updatedAt: Number.isNaN(updatedAt.getTime()) ? "Saved" : `Updated ${updatedAt.toLocaleDateString()}`,

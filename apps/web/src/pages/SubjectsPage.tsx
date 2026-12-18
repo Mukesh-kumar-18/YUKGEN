@@ -39,7 +39,8 @@ export default function SubjectsPage() {
   const [subjectsError, setSubjectsError] = useState("");
   const [tasks, setTasks] = useState<Task[]>(() => cachedTasks?.data.map((task) => toTaskRecord(task, initialSubjects)) ?? []);
   const [notes, setNotes] = useState<NoteRecord[]>(() => cachedNotes?.data.map((note) => toNoteRecord(note, initialSubjects)) ?? []);
-  const [selectedSubject, setSelectedSubject] = useState<string | null>(null);
+  const [selectedSubject, setSelectedSubject] = useState<SubjectCard | null>(null);
+  const [subjectNotesLoading, setSubjectNotesLoading] = useState(false);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [selectedPdfUrl, setSelectedPdfUrl] = useState<string | null>(null);
   const [rewritingNote, setRewritingNote] = useState(false);
@@ -49,6 +50,11 @@ export default function SubjectsPage() {
   const [deletingNote, setDeletingNote] = useState(false);
   const [deleteNoteError, setDeleteNoteError] = useState("");
   const [materialNotice, setMaterialNotice] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [showAddNote, setShowAddNote] = useState(false);
+  const [newNoteTitle, setNewNoteTitle] = useState("");
+  const [newNoteContent, setNewNoteContent] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
+  const [addNoteError, setAddNoteError] = useState("");
   const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState("");
   const [term, setTerm] = useState("");
@@ -58,11 +64,17 @@ export default function SubjectsPage() {
   const sessionUserId = readSession()?.user.id ?? "";
 
   const subjectTasks = useMemo(
-    () => tasks.filter((task) => task.subject.toLowerCase() === selectedSubject?.toLowerCase()),
+    () => selectedSubject
+      ? tasks.filter((task) => task.subjectId
+        ? task.subjectId === selectedSubject.id
+        : task.subject.toLowerCase() === selectedSubject.name.toLowerCase())
+      : [],
     [tasks, selectedSubject],
   );
   const subjectNotes = useMemo(
-    () => notes.filter((note) => note.subject.toLowerCase() === selectedSubject?.toLowerCase()),
+    () => selectedSubject
+      ? notes.filter((note) => note.subjectId === selectedSubject.id)
+      : [],
     [notes, selectedSubject],
   );
   const selectedNote = useMemo(() => notes.find((note) => note.id === selectedNoteId) ?? null, [notes, selectedNoteId]);
@@ -105,6 +117,36 @@ export default function SubjectsPage() {
       active = false;
     };
   }, [sessionUserId]);
+
+  useEffect(() => {
+    if (!selectedSubject) return;
+    const subjectId = selectedSubject.id;
+    let active = true;
+    setSubjectNotesLoading(true);
+    void apiRequest<{ data: NoteDocument[] }>(`/notes?subjectId=${encodeURIComponent(subjectId)}&limit=100`)
+      .then((result) => {
+        if (!active || !Array.isArray(result.data)) return;
+        const fetchedForSubject = result.data.map((note) => toNoteRecord(note, subjects));
+        setNotes((current) => {
+          const otherNotes = current.filter((note) => note.subjectId !== subjectId);
+          return [...fetchedForSubject, ...otherNotes];
+        });
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setMaterialNotice({
+            type: "error",
+            message: getSubjectRequestError(error, "Could not refresh study materials for this subject."),
+          });
+        }
+      })
+      .finally(() => {
+        if (active) setSubjectNotesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedSubject?.id, subjects]);
 
   useEffect(() => {
     let active = true;
@@ -157,7 +199,7 @@ export default function SubjectsPage() {
         method: "POST",
         body: JSON.stringify({
           name: subjectName,
-          color: "#7770d7",
+          color: "#6366F1",
           ...(term.trim() ? { term: term.trim() } : {}),
         }),
       });
@@ -197,6 +239,34 @@ export default function SubjectsPage() {
     }
   }
 
+  async function addSubjectNote(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedSubject || !newNoteTitle.trim() || !newNoteContent.trim() || savingNote) return;
+    setSavingNote(true);
+    setAddNoteError("");
+    try {
+      const saved = await apiRequest<NoteDocument>("/notes", {
+        method: "POST",
+        body: JSON.stringify({
+          subjectId: selectedSubject.id,
+          title: newNoteTitle.trim(),
+          content: newNoteContent.trim(),
+        }),
+      });
+      invalidateCachedQuery("/notes");
+      const mapped = toNoteRecord(saved, subjects);
+      setNotes((current) => [mapped, ...current.filter((item) => item.id !== mapped.id)]);
+      setNewNoteTitle("");
+      setNewNoteContent("");
+      setShowAddNote(false);
+      setMaterialNotice({ type: "success", message: `"${mapped.title}" saved to ${selectedSubject.name}.` });
+    } catch (error) {
+      setAddNoteError(getSubjectRequestError(error, "Could not save this note."));
+    } finally {
+      setSavingNote(false);
+    }
+  }
+
   async function rewriteSelectedNote() {
     if (!selectedNote) return;
     setRewritingNote(true);
@@ -213,12 +283,12 @@ export default function SubjectsPage() {
         studyGuidePrompt(selectedNote),
         "Write like a helpful teacher, not a chatbot. Keep it concise, clear, and natural.",
       );
-      await apiRequest<NoteDocument>(`/notes/${selectedNote.id}`, {
+      const saved = await apiRequest<NoteDocument>(`/notes/${selectedNote.id}`, {
         method: "PATCH",
         body: JSON.stringify({ summary, processingStatus: "ready" }),
       });
       invalidateCachedQuery("/notes");
-      const updatedNote = { ...selectedNote, summary, updatedAt: `Updated ${new Date().toLocaleDateString()}` };
+      const updatedNote = toNoteRecord(saved, subjects);
       setNotes((current) => current.map((note) => note.id === selectedNote.id ? updatedNote : note));
     } catch (error) {
       setRewriteError(error instanceof Error ? error.message : "Could not rewrite this note.");
@@ -257,7 +327,7 @@ export default function SubjectsPage() {
           {subjectsError ? <p className="subject-form-error" role="alert">{subjectsError}</p>
             : subjects.length === 0 ? <p className="subject-empty">No subjects saved yet. Add one to get started.</p>
               : subjects.map((subject) => (
-          <button type="button" className="panel subject-card subject-card-button" key={subject.id} onClick={() => { setSelectedSubject(subject.name); setMaterialNotice(null); setOpenMenuNoteId(null); }} aria-label={`Open ${subject.name} tasks and notes`}>
+          <button type="button" className="panel subject-card subject-card-button" key={subject.id} onClick={() => { setSelectedSubject(subject); setMaterialNotice(null); setOpenMenuNoteId(null); }} aria-label={`Open ${subject.name} tasks and notes`}>
             <div className="subject-banner" style={{ background: `${subject.color}18` }}><div style={{ background: subject.color }}><BookOpen size={21} /></div><ChevronRight size={17} /></div>
             <div className="subject-body"><h3>{subject.name}</h3><p>{subject.topic}</p><div className="subject-progress"><div><span style={{ width: subject.progress, background: subject.color }} /></div><strong>{subject.progress}</strong></div><small>{subject.resources}</small></div>
           </button>
@@ -268,9 +338,9 @@ export default function SubjectsPage() {
         <div className="modal-backdrop" onMouseDown={() => setSelectedSubject(null)}>
           <article className="subject-detail-modal" role="dialog" aria-modal="true" aria-labelledby="subject-detail-title" onMouseDown={(event) => event.stopPropagation()}>
             <button className="modal-close" onClick={() => setSelectedSubject(null)} aria-label="Close subject details"><X size={18} /></button>
-            <div className="subject-detail-heading"><p className="eyebrow">SUBJECT WORKSPACE</p><h2 id="subject-detail-title">{selectedSubject}</h2></div>
+            <div className="subject-detail-heading"><p className="eyebrow">SUBJECT WORKSPACE</p><h2 id="subject-detail-title">{selectedSubject.name}</h2></div>
             <section className="subject-detail-section">
-              <div className="panel-heading"><div><p className="section-kicker">TASKS</p><h3>Tasks for {selectedSubject}</h3></div><span className="subject-count">{subjectTasks.length}</span></div>
+              <div className="panel-heading"><div><p className="section-kicker">TASKS</p><h3>Tasks for {selectedSubject.name}</h3></div><span className="subject-count">{subjectTasks.length}</span></div>
               {subjectsError && <p className="subject-form-error" role="alert">{subjectsError}</p>}
               {subjectTasks.length ? subjectTasks.map((task) => (
                 <div className={`subject-task-row${task.done ? " done" : ""}`} key={task.id}>
@@ -280,7 +350,15 @@ export default function SubjectsPage() {
               )) : <p className="subject-empty">No tasks for this subject yet.</p>}
             </section>
             <section className="subject-detail-section">
-              <div className="panel-heading"><div><p className="section-kicker">NOTES & PDFs</p><h3>Study materials</h3></div><span className="subject-count">{subjectNotes.length}</span></div>
+              <div className="panel-heading">
+                <div><p className="section-kicker">NOTES & PDFs</p><h3>Study materials</h3></div>
+                <div className="study-guide-actions">
+                  <button type="button" className="secondary-button" onClick={() => { setAddNoteError(""); setShowAddNote(true); }}>
+                    <Plus size={14} /> Add note
+                  </button>
+                  <span className="subject-count">{subjectNotes.length}</span>
+                </div>
+              </div>
               {materialNotice && (
                 <p
                   className={materialNotice.type === "error" ? "subject-form-error" : "subject-material-success"}
@@ -289,7 +367,9 @@ export default function SubjectsPage() {
                   {materialNotice.message}
                 </p>
               )}
-              {subjectNotes.length ? (
+              {subjectNotesLoading && subjectNotes.length === 0 ? (
+                <p className="subject-empty" role="status">Loading study materials...</p>
+              ) : subjectNotes.length ? (
                 <div className="subject-note-list">
                   {subjectNotes.map((note) => (
                     <div className="subject-note-card" key={note.id}>
@@ -335,6 +415,22 @@ export default function SubjectsPage() {
               ) : <p className="subject-empty">No notes or PDFs for this subject yet.</p>}
             </section>
           </article>
+        </div>
+      )}
+      {showAddNote && selectedSubject && (
+        <div className="modal-backdrop note-delete-backdrop" onMouseDown={() => { if (!savingNote) setShowAddNote(false); }}>
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="add-subject-note-title" onMouseDown={(event) => event.stopPropagation()}>
+            <button className="modal-close" onClick={() => setShowAddNote(false)} disabled={savingNote} aria-label="Close"><X size={18} /></button>
+            <h3 id="add-subject-note-title">Add note to {selectedSubject.name}</h3>
+            <form onSubmit={(event) => { void addSubjectNote(event); }}>
+              <label>Note name<input value={newNoteTitle} onChange={(event) => setNewNoteTitle(event.target.value)} placeholder="e.g. Calculus Derivatives" maxLength={200} required /></label>
+              <label>Content<textarea value={newNoteContent} onChange={(event) => setNewNoteContent(event.target.value)} rows={6} placeholder="Write or paste your notes here." maxLength={200000} required /></label>
+              {addNoteError && <p className="note-error" role="alert">{addNoteError}</p>}
+              <button type="submit" className="primary-button modal-action" disabled={savingNote || !newNoteTitle.trim() || !newNoteContent.trim()}>
+                {savingNote ? "Saving..." : `Save to ${selectedSubject.name}`}
+              </button>
+            </form>
+          </div>
         </div>
       )}
       {selectedNote && (

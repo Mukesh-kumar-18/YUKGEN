@@ -147,12 +147,12 @@ export default function NotesPage() {
         studyGuidePrompt(note),
         "Write like a helpful teacher, not a chatbot. Keep it concise, clear, and natural.",
       );
-      await apiRequest<NoteDocument>(`/notes/${note.id}`, {
+      const saved = await apiRequest<NoteDocument>(`/notes/${note.id}`, {
         method: "PATCH",
         body: JSON.stringify({ summary: text, processingStatus: "ready" }),
       });
       invalidateCachedQuery("/notes");
-      const updated = { ...note, summary: text, processingStatus: "ready" as const, updatedAt: `Updated ${new Date().toLocaleDateString()}` };
+      const updated = toNoteRecord(saved, subjects);
       setNotes((current) => current.map((item) => item.id === note.id ? updated : item));
     } catch (error) {
       setSummaryError(error instanceof Error ? error.message : "The note could not be summarized.");
@@ -264,6 +264,7 @@ export default function NotesPage() {
       const note = toNoteRecord(saved, subjects);
       setNotes((current) => [note, ...current]);
       setNewTitle("");
+      setNewSubjectId("");
       setNewContent("");
       setShowAddNote(false);
       setActionError("");

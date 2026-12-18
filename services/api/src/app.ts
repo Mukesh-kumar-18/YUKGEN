@@ -471,7 +471,11 @@ learningRouter.post("/assistant/messages", asyncHandler(async (request, response
 learningRouter.get("/notes", asyncHandler(async (request, response) => {
   const page = Math.max(1, Number(request.query.page) || 1);
   const limit = Math.min(100, Math.max(1, Number(request.query.limit) || 50));
-  const notes = await NoteModel.find({ userId: request.user!.sub })
+  const filter: Record<string, unknown> = { userId: request.user!.sub };
+  if (typeof request.query.subjectId === "string" && request.query.subjectId.trim()) {
+    filter.subjectId = parseObjectId(request.query.subjectId.trim());
+  }
+  const notes = await NoteModel.find(filter)
     .select("-fileData")
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
